@@ -208,7 +208,7 @@ Use scripts or hooks for deterministic behavior. Existing deterministic checks a
 
 ## 9. Executable Validation Before Completion
 
-Before declaring `TASK_STATUS: COMPLETE`, run the narrowest relevant validations:
+Before declaring a task complete, run the narrowest relevant validations:
 
 - **App compilation:** `./gradlew :app:assembleDebug`
 - **DI/KSP changes:** `./gradlew :app:kspDebugKotlin`
@@ -233,14 +233,6 @@ Repo maintainers own this file. Review every 3–6 months:
 - Stale model-specific workarounds in active tool-specific rules.
 
 ---
-
-## 11. Autonomous Continuation Protocol
-
-After any file edit is accepted or tool result returns:
-- Continue to the next logical step without pausing for confirmation.
-- End every response with exactly one of:
-  - `TASK_STATUS: COMPLETE — Phase objectives achieved.`
-  - `TASK_STATUS: PARTIAL — Completed: [list]. Remaining: [list]. Continuing.`
 
 ## PR titles and commit messages
 
