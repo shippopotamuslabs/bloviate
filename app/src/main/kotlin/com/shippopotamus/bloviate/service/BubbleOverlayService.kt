@@ -18,6 +18,7 @@ import android.util.TypedValue
 import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
@@ -835,23 +836,26 @@ class BubbleOverlayService : Service() {
         return ScreenBounds(widthPx = rect.width(), heightPx = rect.height())
     }
 
-    private fun createNotificationChannel() {
-        // ENC-163: the notice is silent, so the channel is
-        // IMPORTANCE_MIN. Importance is create-only, so an existing
-        // channel above MIN is deleted first to apply the downgrade on
-        // existing installs (same id, so no orphaned channel lingers);
-        // otherwise create is a no-op update and user customization is
-        // left untouched.
+    @VisibleForTesting
+    internal fun createNotificationChannel() {
+        // BLO-213 (updating ENC-163): create-only at IMPORTANCE_LOW with no
+        // badge. Android promotes a foreground-service channel from MIN to
+        // LOW on startForeground, and refuses to delete a channel while a
+        // foreground service notification is posted on it — so the old
+        // delete-when-not-MIN path crashed with SecurityException on
+        // restart. createNotificationChannel already lowers an existing
+        // channel's importance when the user has not customized it, so
+        // existing installs converge to LOW without deletion and keep user
+        // customizations intact.
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        val existing = manager.getNotificationChannel(CHANNEL_ID)
-        if (existing != null && existing.importance != NotificationManager.IMPORTANCE_MIN) {
-            manager.deleteNotificationChannel(CHANNEL_ID)
-        }
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.bubble_channel_name),
-            NotificationManager.IMPORTANCE_MIN,
-        )
+        val channel =
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.bubble_channel_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                setShowBadge(false)
+            }
         manager.createNotificationChannel(channel)
     }
 
@@ -861,18 +865,23 @@ class BubbleOverlayService : Service() {
      * carries state now; the notification only satisfies the
      * foreground-service requirement.
      */
-    private fun buildNotification(): Notification {
-        val openAppIntent = PendingIntent.getActivity(
-            this,
-            REQUEST_CODE_OPEN_APP,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+    @VisibleForTesting
+    internal fun buildNotification(): Notification {
+        val openAppIntent =
+            PendingIntent.getActivity(
+                this,
+                REQUEST_CODE_OPEN_APP,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        return NotificationCompat
+            .Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_mic)
             .setContentTitle(getString(R.string.app_name))
             .setContentIntent(openAppIntent)
             .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
             .build()
     }
 
