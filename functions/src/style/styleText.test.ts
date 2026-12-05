@@ -4,13 +4,19 @@ import { HttpsError } from "firebase-functions/v2/https";
 import {
   createStyleTextHandler,
   parseStyleTextRequest,
+  MAX_STYLE_TRANSCRIPT_CHARS,
 } from "./styleText";
 import { hashUid } from "../observability/structuredLog";
 import { fetchCustomStyleDoc, logSafeStyleId } from "./customStyleStore";
 import {
+  estimateStyleCallNormalizedTokens,
+  type StyleLimitStore,
+} from "./styleLimits";
+import {
   PRIMARY_MODEL,
   FALLBACK_MODEL,
   PRIMARY_PROVIDER_ORDER,
+  normalizedTokens,
   type CompletionFn,
   type CompletionRequest,
   type CompletionResult,
@@ -57,28 +63,75 @@ const UID = "user-canary-1";
 const SOURCE = "yeah so i was thinking we should grab dinner tomorrow with sarah at five";
 const STYLED = "Yeah so I was thinking we should grab dinner tomorrow with Sarah at five.";
 
+function fakeStyleLimits(opts?: {
+  maxPerDay?: number;
+  maxPerMonth?: number;
+  maxTokens?: number;
+  initialDayCount?: number;
+  initialMonthCount?: number;
+  initialReservedTokens?: number;
+  failAccounting?: boolean;
+}) {
+  const dayCounts = new Map<string, number>();
+  const monthCounts = new Map<string, number>();
+  const reservedTokens = new Map<string, number>();
+  const reserves: { uid: string; dayKey: string; monthKey: string; estimatedNormalizedTokens?: number }[] = [];
+  const added: { uid: string; monthKey: string; tokens: number }[] = [];
+  const maxPerDay = opts?.maxPerDay ?? 200;
+  const maxPerMonth = opts?.maxPerMonth ?? 2000;
+  const maxTokens = opts?.maxTokens ?? 20_000_000;
+
+  const store: StyleLimitStore = {
+    async reserveStyleCall(uid, dayKey, monthKey, estimatedNormalizedTokens) {
+      reserves.push({ uid, dayKey, monthKey, estimatedNormalizedTokens });
+      const dKey = `${uid}:${dayKey}`;
+      const mKey = `${uid}:${monthKey}`;
+      const day = dayCounts.get(dKey) ?? opts?.initialDayCount ?? 0;
+      const month = monthCounts.get(mKey) ?? opts?.initialMonthCount ?? 0;
+      const currentReserved = reservedTokens.get(mKey) ?? opts?.initialReservedTokens ?? 0;
+      const estimate = estimatedNormalizedTokens ?? 0;
+      if (day + 1 > maxPerDay || month + 1 > maxPerMonth || currentReserved + estimate > maxTokens) {
+        throw new HttpsError("resource-exhausted", "Styling limit reached.");
+      }
+      dayCounts.set(dKey, day + 1);
+      monthCounts.set(mKey, month + 1);
+      reservedTokens.set(mKey, currentReserved + estimate);
+      return { dayUsed: day + 1, monthUsed: month + 1 };
+    },
+    async addNormalizedTokens(uid, monthKey, tokens) {
+      if (opts?.failAccounting) throw new Error("accounting failed");
+      added.push({ uid, monthKey, tokens });
+    },
+  };
+  return { store, reserves, added, dayCounts, monthCounts, reservedTokens };
+}
+
 function makeHandler(
   outcomes: Outcome[],
   opts?: {
     assertEntitled?: (uid: string) => Promise<void>;
     fetchCustomStyle?: (uid: string, styleId: string) => Promise<import("./styleCatalog").StyleDefinition | null>;
+    limits?: StyleLimitStore;
+    now?: () => number;
   },
 ) {
   const provider = fakeProvider(outcomes);
   const log = fakeLog();
-  let t = 0;
+  const limits = fakeStyleLimits();
+  let t = Date.parse("2026-03-15T12:00:00.000Z");
   const fetches: { uid: string; styleId: string }[] = [];
   const handler = createStyleTextHandler({
     assertEntitled: opts?.assertEntitled ?? (async () => {}),
     complete: provider.complete,
+    limits: opts?.limits ?? limits.store,
     log: log.log,
-    now: () => (t += 10),
+    now: opts?.now ?? (() => (t += 10)),
     fetchCustomStyle: async (uid, styleId) => {
       fetches.push({ uid, styleId });
       return opts?.fetchCustomStyle ? opts.fetchCustomStyle(uid, styleId) : null;
     },
   });
-  return { handler, requests: provider.requests, records: log.records, fetches };
+  return { handler, requests: provider.requests, records: log.records, fetches, limits };
 }
 
 function assertCode(err: unknown, code: string): boolean {
@@ -307,16 +360,48 @@ test("10c wholesale replacement advances chain; 9-word zero-overlap passes", asy
   assert.equal(res2.styledText, zero);
 });
 
-test("11 no per-call cap: 12000-char transcript accepted", async () => {
+test("11 transcript cap: 12000 and 25000 chars accepted; over 25000 rejected before entitlement/quota/provider", async () => {
+  assert.equal(MAX_STYLE_TRANSCRIPT_CHARS, 25_000);
   const base =
     "the deploy failed at step three and the database migration filled the disk and we lost two hours of logs from server nine ";
-  const longTranscript = base.repeat(Math.ceil(12000 / base.length)).slice(0, 12000);
-  assert.equal(longTranscript.length, 12000);
-  const { handler, requests } = makeHandler([{ kind: "return", content: longTranscript }]);
-  const res = await handler({ auth: { uid: UID }, data: { styleId: "polish", transcript: longTranscript } });
-  assert.equal(res.styledText, longTranscript.trim());
+  const midTranscript = base.repeat(Math.ceil(12000 / base.length)).slice(0, 12000);
+  assert.equal(midTranscript.length, 12000);
+  const { handler, requests } = makeHandler([{ kind: "return", content: midTranscript }]);
+  const res = await handler({ auth: { uid: UID }, data: { styleId: "polish", transcript: midTranscript } });
+  assert.equal(res.styledText, midTranscript.trim());
   assert.equal(requests.length, 1);
   assert.ok(requests[0].maxTokens > 1024 && requests[0].maxTokens <= 8000);
+
+  const atCap = base.repeat(Math.ceil(MAX_STYLE_TRANSCRIPT_CHARS / base.length)).slice(0, MAX_STYLE_TRANSCRIPT_CHARS);
+  assert.equal(atCap.length, MAX_STYLE_TRANSCRIPT_CHARS);
+  const atCapHandler = makeHandler([{ kind: "return", content: atCap }]);
+  const atCapRes = await atCapHandler.handler({
+    auth: { uid: UID },
+    data: { styleId: "polish", transcript: atCap },
+  });
+  assert.equal(atCapRes.styledText, atCap.trim());
+  assert.equal(atCapHandler.requests.length, 1);
+
+  for (const overCap of [
+    "a".repeat(MAX_STYLE_TRANSCRIPT_CHARS + 1),
+    " ".repeat(MAX_STYLE_TRANSCRIPT_CHARS) + "a",
+  ]) {
+    let entitledCalls = 0;
+    const limits = fakeStyleLimits();
+    const h = makeHandler([{ kind: "return", content: STYLED }], {
+      assertEntitled: async () => {
+        entitledCalls++;
+      },
+      limits: limits.store,
+    });
+    await assert.rejects(
+      () => h.handler({ auth: { uid: UID }, data: { styleId: "polish", transcript: overCap } }),
+      (e: unknown) => assertCode(e, "invalid-argument"),
+    );
+    assert.equal(entitledCalls, 0);
+    assert.equal(limits.reserves.length, 0);
+    assert.equal(h.requests.length, 0);
+  }
 });
 
 test("12 no-content-logging canary", async () => {
@@ -668,4 +753,89 @@ test("BLO-219: fetchCustomStyleDoc rejects invalid custom styleId without Firest
   // Without an initialized Firebase Admin app, any Firestore call would throw.
   assert.equal(await fetchCustomStyleDoc(UID, "custom-a/b"), null);
   assert.equal(await fetchCustomStyleDoc(UID, "custom-" + "a".repeat(200)), null);
+});
+
+test("BLO-216: over-cap quota rejects with resource-exhausted before provider call or accounting", async () => {
+  const limits = fakeStyleLimits({ maxPerDay: 2, initialDayCount: 2 });
+  const { handler, requests, records } = makeHandler([{ kind: "return", content: STYLED }], {
+    limits: limits.store,
+  });
+  await assert.rejects(
+    () => handler({ auth: { uid: UID }, data: { styleId: "polish", transcript: SOURCE } }),
+    (e: unknown) => assertCode(e, "resource-exhausted"),
+  );
+  assert.equal(requests.length, 0);
+  assert.equal(limits.added.length, 0);
+  assert.ok(records.some((r) => r.outcome === "resource-exhausted"));
+});
+
+test("BLO-216: concurrent burst from one account settles at or under quota, never above", async () => {
+  const remaining = 5;
+  const burstSize = 20;
+  const limits = fakeStyleLimits({ maxPerDay: remaining });
+  const outcomes: Outcome[] = Array.from({ length: burstSize }, () => ({
+    kind: "return",
+    content: STYLED,
+  }));
+  const { handler, requests } = makeHandler(outcomes, { limits: limits.store });
+
+  const settled = await Promise.allSettled(
+    Array.from({ length: burstSize }, () =>
+      handler({ auth: { uid: UID }, data: { styleId: "polish", transcript: SOURCE } }),
+    ),
+  );
+  const fulfilled = settled.filter((s) => s.status === "fulfilled");
+  const rejected = settled.filter((s) => s.status === "rejected");
+  assert.equal(fulfilled.length, remaining);
+  assert.equal(rejected.length, burstSize - remaining);
+  for (const r of rejected) {
+    assertCode((r as PromiseRejectedResult).reason, "resource-exhausted");
+  }
+  assert.equal(requests.length, remaining);
+  assert.equal(limits.added.length, remaining);
+});
+
+test("BLO-216: successful and failed calls record exact normalized token accounting matching generateCustomStyle", async () => {
+  const limits = fakeStyleLimits();
+  const primaryUsage = { promptTokens: 200, completionTokens: 80, reasoningTokens: 10 };
+  const fallbackUsage = { promptTokens: 150, completionTokens: 60, reasoningTokens: 5 };
+  const { handler } = makeHandler(
+    [
+      { kind: "throw", status: 500 },
+      { kind: "return", content: STYLED, usage: fallbackUsage },
+      { kind: "return", content: "I cannot help with that.", usage: primaryUsage },
+      { kind: "return", content: "I cannot help with that.", usage: fallbackUsage },
+    ],
+    {
+      limits: limits.store,
+      now: () => Date.parse("2026-03-15T12:00:00.000Z"),
+    },
+  );
+
+  // First call: primary 500 (0 tokens) + fallback success.
+  const limitsReservesBefore = limits.reserves.length;
+  await handler({ auth: { uid: UID }, data: { styleId: "polish", transcript: SOURCE } });
+  assert.equal(limits.reserves.length, limitsReservesBefore + 1);
+  assert.equal(
+    limits.reserves[limitsReservesBefore].estimatedNormalizedTokens,
+    estimateStyleCallNormalizedTokens(SOURCE.length),
+  );
+  assert.equal(limits.added.length, 1);
+  assert.equal(limits.added[0].uid, UID);
+  assert.equal(limits.added[0].monthKey, "2026-03");
+  assert.equal(
+    limits.added[0].tokens,
+    normalizedTokens(FALLBACK_MODEL, fallbackUsage),
+  );
+
+  // Second call: both primary and fallback return refusals -> StyleChainError, still accounted.
+  await assert.rejects(
+    () => handler({ auth: { uid: UID }, data: { styleId: "polish", transcript: SOURCE } }),
+    (e: unknown) => assertCode(e, "unavailable"),
+  );
+  assert.equal(limits.added.length, 2);
+  assert.equal(
+    limits.added[1].tokens,
+    normalizedTokens(PRIMARY_MODEL, primaryUsage) + normalizedTokens(FALLBACK_MODEL, fallbackUsage),
+  );
 });

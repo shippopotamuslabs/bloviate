@@ -4,14 +4,23 @@ import { createLogger, hashUid } from "../observability/structuredLog";
 import { styleTextSessionId } from "../openrouterSession";
 import { fetchCustomStyleDoc, GOOGLE_PROVIDER_ID, isCustomStyleId, logSafeStyleId } from "./customStyleStore";
 import { screenCustomStyleFields } from "./customStyleScreening";
+import { utcDateKeys } from "./fairUseLimits";
 import { styleById, type StyleDefinition } from "./styleCatalog";
+import {
+  adminStyleLimitStore,
+  estimateStyleCallNormalizedTokens,
+  type StyleLimitStore,
+} from "./styleLimits";
 import { buildStylePrompt } from "./stylePromptBuilder";
 import {
   buildOpenRouterCompletionFn,
   runStyleChain,
   StyleChainError,
+  type AttemptRecord,
   type CompletionFn,
 } from "./providerChain";
+
+export const MAX_STYLE_TRANSCRIPT_CHARS = 25_000;
 
 export type StyleTextRequestData = { styleId: string; transcript: string };
 
@@ -41,7 +50,12 @@ export function parseStyleTextRequest(data: unknown): StyleTextRequestData {
   if (typeof transcript !== "string" || transcript.trim().length === 0) {
     throw new HttpsError("invalid-argument", "Transcript is required.");
   }
-  // No character-length check of any kind (amended ruling: no per-call cap).
+  if (transcript.length > MAX_STYLE_TRANSCRIPT_CHARS) {
+    throw new HttpsError(
+      "invalid-argument",
+      `Transcript must be at most ${MAX_STYLE_TRANSCRIPT_CHARS} characters.`,
+    );
+  }
   return { styleId, transcript };
 }
 
@@ -53,6 +67,7 @@ export type StyleTextAuth = {
 export type StyleTextDeps = {
   assertEntitled: (uid: string) => Promise<void>;
   complete: CompletionFn;
+  limits: StyleLimitStore;
   log: (record: Record<string, unknown>) => void;
   now?: () => number;
   fetchCustomStyle: (uid: string, styleId: string) => Promise<StyleDefinition | null>;
@@ -122,6 +137,50 @@ export function createStyleTextHandler(
     if (!style) {
       throw new HttpsError("invalid-argument", "Unknown styleId.");
     }
+    const now = deps.now ?? Date.now;
+    const { dayKey, monthKey } = utcDateKeys(now());
+    const estimatedTokens = estimateStyleCallNormalizedTokens(transcript.length);
+    try {
+      await deps.limits.reserveStyleCall(uid, dayKey, monthKey, estimatedTokens);
+    } catch (err) {
+      deps.log({
+        uidHash,
+        styleId: safeStyleId,
+        outcome: err instanceof HttpsError ? err.code : "limit-error",
+      });
+      throw err;
+    }
+
+    const logAttemptRecord = (
+      a: AttemptRecord,
+      overrides?: { model?: string; provider?: string },
+    ): void => {
+      deps.log({
+        uidHash,
+        styleId: safeStyleId,
+        model: overrides?.model ?? a.model,
+        provider: overrides?.provider,
+        degraded: a.degraded,
+        outcome: a.outcome,
+        promptTokens: a.promptTokens,
+        completionTokens: a.completionTokens,
+        reasoningTokens: a.reasoningTokens,
+        normalizedTokens: a.normalizedTokens ?? 0,
+        latencyMs: a.latencyMs,
+        estimatedCostUsd: a.estimatedCostUsd,
+      });
+    };
+
+    const account = async (attempts: AttemptRecord[]): Promise<void> => {
+      if (attempts.length === 0) return;
+      const total = attempts.reduce((sum, a) => sum + (a.normalizedTokens ?? 0), 0);
+      try {
+        await deps.limits.addNormalizedTokens(uid, monthKey, total);
+      } catch {
+        deps.log({ uidHash, styleId: safeStyleId, outcome: "accounting-error" });
+      }
+    };
+
     const prompt = buildStylePrompt(style, transcript);
     let result: Awaited<ReturnType<typeof runStyleChain>>;
     try {
@@ -131,62 +190,31 @@ export function createStyleTextHandler(
         user: prompt.user,
         sourceText: transcript,
         isCustomStyle: style.category === "custom",
-        now: deps.now,
+        now,
       });
     } catch (err) {
       if (err instanceof StyleChainError) {
         for (const a of err.attempts) {
-          deps.log({
-            uidHash,
-            styleId: safeStyleId,
-            model: a.model,
-            provider: undefined,
-            degraded: a.degraded,
-            outcome: a.outcome,
-            promptTokens: a.promptTokens,
-            completionTokens: a.completionTokens,
-            reasoningTokens: a.reasoningTokens,
-            latencyMs: a.latencyMs,
-            estimatedCostUsd: a.estimatedCostUsd,
-          });
+          logAttemptRecord(a);
         }
+        await account(err.attempts);
         // Today's client contract: FellBack -> keep local text; a server chain
         // failure maps to this single code (ENC-151 will treat it as such).
         throw new HttpsError("unavailable", "style-unavailable");
       }
       throw err;
     }
+
     for (const a of result.attempts) {
-      deps.log({
-        uidHash,
-        styleId: safeStyleId,
-        model: a.model,
+      logAttemptRecord(a, {
         provider: a.outcome === "styled" ? result.provider : undefined,
-        degraded: a.degraded,
-        outcome: a.outcome,
-        promptTokens: a.promptTokens,
-        completionTokens: a.completionTokens,
-        reasoningTokens: a.reasoningTokens,
-        latencyMs: a.latencyMs,
-        estimatedCostUsd: a.estimatedCostUsd,
       });
     }
     const last = result.attempts[result.attempts.length - 1];
     if (last) {
-      deps.log({
-        uidHash,
-        styleId: safeStyleId,
-        model: result.model,
-        provider: result.provider,
-        degraded: last.degraded,
-        outcome: last.outcome,
-        promptTokens: last.promptTokens,
-        completionTokens: last.completionTokens,
-        reasoningTokens: last.reasoningTokens,
-        latencyMs: last.latencyMs,
-        estimatedCostUsd: last.estimatedCostUsd,
-      });
+      logAttemptRecord(last, { model: result.model, provider: result.provider });
     }
+    await account(result.attempts);
     // BLO-148: model/provider ride along so the client can attach real
     // provenance to a user-initiated report. Additive fields only; the
     // styledText contract is unchanged.
@@ -227,6 +255,7 @@ export const styleText = onCall(
     const handler = createStyleTextHandler({
       assertEntitled: (uid) => assertUserEntitled(uid),
       complete,
+      limits: adminStyleLimitStore(),
       log: (record) => logger.info("styleText", record),
       fetchCustomStyle: (uid, styleId) => fetchCustomStyleDoc(uid, styleId),
     });
