@@ -184,7 +184,14 @@ export async function runStyleChain(deps: {
         const status = errorStatus(err);
         const outcome = status !== undefined ? `http-${status}` : "transport-error";
         const latencyMs = now() - started;
-        attempts.push({ model: link.model, degraded, outcome, latencyMs, estimatedCostUsd: 0 });
+        attempts.push({
+          model: link.model,
+          degraded,
+          outcome,
+          latencyMs,
+          estimatedCostUsd: 0,
+          normalizedTokens: 0,
+        });
         lastReason = outcome;
         const isClientError = status !== undefined && status >= 400 && status < 500;
         if (!degraded && isClientError) {
@@ -203,6 +210,7 @@ export async function runStyleChain(deps: {
         completionTokens: usage?.completionTokens,
         reasoningTokens: usage?.reasoningTokens,
         estimatedCostUsd: estimateCostUsd(link.model, usage),
+        normalizedTokens: normalizedTokens(link.model, usage),
       };
       const cleaned = cleanLlmResponse(result.content ?? "");
       if (cleaned.trim().length === 0) {

@@ -64,6 +64,22 @@ const USER_IMPERATIVE =
 
 export type StylePrompt = { system: string; user: string };
 
+const TRANSCRIPT_DELIMITER_PATTERN = /<\/?transcript>/gi;
+
+/**
+ * Strip `<transcript>` and `</transcript>` tags iteratively to a fixed point so
+ * nested delimiter payloads (e.g. `<tran<transcript>script>`) cannot survive a
+ * single pass and break out of the data block.
+ */
+export function stripTranscriptDelimiters(transcript: string): string {
+  let current = transcript;
+  for (;;) {
+    const next = current.replace(TRANSCRIPT_DELIMITER_PATTERN, "");
+    if (next === current) return current;
+    current = next;
+  }
+}
+
 export function buildStylePrompt(style: StyleDefinition, transcript: string): StylePrompt {
   let system = style.systemInstructions;
   if (style.fewShots.length > 0) {
@@ -86,7 +102,8 @@ export function buildStylePrompt(style: StyleDefinition, transcript: string): St
     ONLY_TEXT_INSTRUCTION +
     " " +
     RESTRICTED_CONTENT;
+  const sanitizedTranscript = stripTranscriptDelimiters(transcript);
   const user =
-    USER_LEAD_IN + "\n\n<transcript>\n" + transcript + "\n</transcript>\n\n" + USER_IMPERATIVE;
+    USER_LEAD_IN + "\n\n<transcript>\n" + sanitizedTranscript + "\n</transcript>\n\n" + USER_IMPERATIVE;
   return { system, user };
 }
