@@ -8,7 +8,10 @@ import {
 } from "./styleText";
 import { hashUid } from "../observability/structuredLog";
 import { fetchCustomStyleDoc, logSafeStyleId } from "./customStyleStore";
-import { type StyleLimitStore } from "./styleLimits";
+import {
+  estimateStyleCallNormalizedTokens,
+  type StyleLimitStore,
+} from "./styleLimits";
 import {
   PRIMARY_MODEL,
   FALLBACK_MODEL,
@@ -63,29 +66,36 @@ const STYLED = "Yeah so I was thinking we should grab dinner tomorrow with Sarah
 function fakeStyleLimits(opts?: {
   maxPerDay?: number;
   maxPerMonth?: number;
+  maxTokens?: number;
   initialDayCount?: number;
   initialMonthCount?: number;
+  initialReservedTokens?: number;
   failAccounting?: boolean;
 }) {
   const dayCounts = new Map<string, number>();
   const monthCounts = new Map<string, number>();
-  const reserves: { uid: string; dayKey: string; monthKey: string }[] = [];
+  const reservedTokens = new Map<string, number>();
+  const reserves: { uid: string; dayKey: string; monthKey: string; estimatedNormalizedTokens?: number }[] = [];
   const added: { uid: string; monthKey: string; tokens: number }[] = [];
   const maxPerDay = opts?.maxPerDay ?? 200;
   const maxPerMonth = opts?.maxPerMonth ?? 2000;
+  const maxTokens = opts?.maxTokens ?? 20_000_000;
 
   const store: StyleLimitStore = {
-    async reserveStyleCall(uid, dayKey, monthKey) {
-      reserves.push({ uid, dayKey, monthKey });
+    async reserveStyleCall(uid, dayKey, monthKey, estimatedNormalizedTokens) {
+      reserves.push({ uid, dayKey, monthKey, estimatedNormalizedTokens });
       const dKey = `${uid}:${dayKey}`;
       const mKey = `${uid}:${monthKey}`;
       const day = dayCounts.get(dKey) ?? opts?.initialDayCount ?? 0;
       const month = monthCounts.get(mKey) ?? opts?.initialMonthCount ?? 0;
-      if (day + 1 > maxPerDay || month + 1 > maxPerMonth) {
+      const currentReserved = reservedTokens.get(mKey) ?? opts?.initialReservedTokens ?? 0;
+      const estimate = estimatedNormalizedTokens ?? 0;
+      if (day + 1 > maxPerDay || month + 1 > maxPerMonth || currentReserved + estimate > maxTokens) {
         throw new HttpsError("resource-exhausted", "Styling limit reached.");
       }
       dayCounts.set(dKey, day + 1);
       monthCounts.set(mKey, month + 1);
+      reservedTokens.set(mKey, currentReserved + estimate);
       return { dayUsed: day + 1, monthUsed: month + 1 };
     },
     async addNormalizedTokens(uid, monthKey, tokens) {
@@ -93,7 +103,7 @@ function fakeStyleLimits(opts?: {
       added.push({ uid, monthKey, tokens });
     },
   };
-  return { store, reserves, added, dayCounts, monthCounts };
+  return { store, reserves, added, dayCounts, monthCounts, reservedTokens };
 }
 
 function makeHandler(
@@ -803,7 +813,13 @@ test("BLO-216: successful and failed calls record exact normalized token account
   );
 
   // First call: primary 500 (0 tokens) + fallback success.
+  const limitsReservesBefore = limits.reserves.length;
   await handler({ auth: { uid: UID }, data: { styleId: "polish", transcript: SOURCE } });
+  assert.equal(limits.reserves.length, limitsReservesBefore + 1);
+  assert.equal(
+    limits.reserves[limitsReservesBefore].estimatedNormalizedTokens,
+    estimateStyleCallNormalizedTokens(SOURCE.length),
+  );
   assert.equal(limits.added.length, 1);
   assert.equal(limits.added[0].uid, UID);
   assert.equal(limits.added[0].monthKey, "2026-03");

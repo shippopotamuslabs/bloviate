@@ -6,7 +6,11 @@ import { fetchCustomStyleDoc, GOOGLE_PROVIDER_ID, isCustomStyleId, logSafeStyleI
 import { screenCustomStyleFields } from "./customStyleScreening";
 import { utcDateKeys } from "./fairUseLimits";
 import { styleById, type StyleDefinition } from "./styleCatalog";
-import { adminStyleLimitStore, type StyleLimitStore } from "./styleLimits";
+import {
+  adminStyleLimitStore,
+  estimateStyleCallNormalizedTokens,
+  type StyleLimitStore,
+} from "./styleLimits";
 import { buildStylePrompt } from "./stylePromptBuilder";
 import {
   buildOpenRouterCompletionFn,
@@ -135,8 +139,9 @@ export function createStyleTextHandler(
     }
     const now = deps.now ?? Date.now;
     const { dayKey, monthKey } = utcDateKeys(now());
+    const estimatedTokens = estimateStyleCallNormalizedTokens(transcript.length);
     try {
-      await deps.limits.reserveStyleCall(uid, dayKey, monthKey);
+      await deps.limits.reserveStyleCall(uid, dayKey, monthKey, estimatedTokens);
     } catch (err) {
       deps.log({
         uidHash,
