@@ -98,6 +98,7 @@ the request payload must be empty.
 | Custom styles | `users/{uid}/customStyles/*` | Yes — subtree delete |
 | Custom-style generation limits | `users/{uid}/customGenerationLimits/*` | Yes — subtree delete |
 | Style-text fair-use limits | `users/{uid}/styleTextLimits/*` | Yes — subtree delete |
+| Output-report limits | `users/{uid}/reportLimits/*` | Yes — subtree delete |
 | Fair-use usage counters | `users/{uid}/usage/*` | Yes — subtree delete |
 | Submitted output reports | `reports` where `reporterUid == uid` | Yes — step 3 |
 | Deletion tombstone | `deletedAccounts/{uid}` | **Kept on purpose** — uid hash only, no content; blocks entitlement resurrection |
