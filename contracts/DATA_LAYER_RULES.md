@@ -35,7 +35,7 @@ If a Room database is ever introduced, it lands in `data/` behind application po
 
 - **SCHEMA LOCK:** Never invent persisted keys/columns for transient presentation state. Transient state belongs in the UI/service layer.
 - Persisted-format changes require explicit developer authorization.
-- Every persisted format carries a version. Changes are either (a) additive and backward-compatible, (b) migrated by tested code, or (c) explicitly invalidated (old data discarded by design, documented in the MR). Silent reinterpretation is forbidden.
+- Every persisted format carries a version. Changes are either (a) additive and backward-compatible, (b) migrated by tested code, or (c) explicitly invalidated (old data discarded by design, documented in the PR). Silent reinterpretation is forbidden.
 - Timestamps are `Long` epoch millis everywhere in persistence; formatting happens exclusively in the presentation layer.
 
 ## 3. Repository Pattern, Mapping & Threading
@@ -50,7 +50,7 @@ If a Room database is ever introduced, it lands in `data/` behind application po
 - Free-space is checked before starting a download (the default model is ~142 MB; larger models ~488 MB+).
 - Download state survives process death via WorkManager persistence alone — no in-memory singletons as the source of truth.
 
-## 5. Executable Validation (Agent MUST run before TASK_STATUS: COMPLETE)
+## 5. Executable Validation (Agent MUST run before declaring a task complete)
 
 1. **Compile:** Run `./gradlew :app:assembleDebug`.
 2. **Tests:** Run `./gradlew :app:testDebugUnitTest` for the changed stores/repositories, including migration/invalidation tests for any persisted-format change.

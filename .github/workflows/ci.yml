@@ -1,6 +1,6 @@
-# Bloviate CI — GitHub Actions port of .gitlab-ci.yml.
+# Bloviate CI — GitHub Actions.
 #
-# Gate model (Sean's CI philosophy, same as Stratum's ported pipeline):
+# Gate model (Sean's CI philosophy, same as Stratum's pipeline):
 #   - pull_request pipelines are the ONLY test gate: fast, change-relevant
 #     jobs only, 10-minute ideal / 20-minute max wall.
 #   - push pipelines on main build + deploy only (no re-testing).
@@ -9,15 +9,15 @@
 #   - the signed release build never gates PRs: it runs on main pushes
 #     (feeding distribute-internal), nightly, and on manual dispatch.
 #
-# Job mapping (GitLab -> Actions):
+# Job mapping:
 #   static-analysis   -> detekt + lint jobs in parallel, aggregated by a
 #                        `static-analysis` job that keeps the name.
 #   unit-tests        -> per-area matrix legs, aggregated by `unit-tests`.
 #                        DELTA: the legs also run :core:domain:test and
-#                        :core:application:test. GitLab's bare
+#                        :core:application:test. A bare
 #                        `testDebugUnitTest` invocation only matched
 #                        projects that HAVE that task, so the two JVM
-#                        modules' suites never executed in GitLab CI.
+#                        modules' suites previously never executed in CI.
 #   assemble-debug    -> DROPPED (Stratum STR-176 precedent): its compile
 #                        coverage is subsumed by the unit-test legs and no
 #                        lane consumed the debug APK artifact.
@@ -28,7 +28,7 @@
 #                        (workflow_dispatch only; BLO-173,
 #                        contracts/RELEASE.md).
 #   functions-tests   -> NEW. The functions suite (125 node:test cases)
-#                        existed but was never wired into GitLab CI; here
+#                        existed but was never wired into CI; here
 #                        it is path-gated to functions/** on PRs and always
 #                        runs nightly.
 #
@@ -39,14 +39,14 @@
 #     whisper.cpp nested inside it: Android jobs check out submodules
 #     recursively. .gitmodules now points at the GitHub sibling repo
 #     (../whisper-android) and the gitlink records the rewritten-history
-#     equivalent of the old GitLab commit (identical tree).
+#     equivalent of the pre-migration commit (identical tree).
 #   - No OSV jobs: this repo has none of Stratum's SBOM/osv tooling.
 #   - No screenshot tests exist in this repo. Distribution on push is
 #     Firebase App Distribution; the Play internal-track deploy lane is
 #     the separate deploy-internal.yml workflow (BLO-173).
 #
-# GitLab `workflow:rules` equivalence:
-#   - merge_request_event && target == default branch -> pull_request: [main]
+# Trigger model:
+#   - PR targeting the default branch                  -> pull_request: [main]
 #     (stacked PRs run against their base branch; path gates keep the STR-110 cost control)
 #   - push to default branch                          -> push: [main]
 #   - schedule                                         -> schedule: cron below
@@ -65,13 +65,13 @@ name: CI
   workflow_dispatch:
     inputs:
       force_functions_tests:
-        description: "Run functions-tests even if no functions paths changed (GitLab manual fallback)"
+        description: "Run functions-tests even if no functions paths changed (manual fallback)"
         type: boolean
         default: false
 
-# GitLab `default: interruptible: true` -> cancel superseded PR/push runs.
-# Schedule runs are never cancelled; the event is part of the group so a
-# push can never cancel a nightly run either.
+# Cancel superseded PR/push runs. Schedule runs are never cancelled;
+# the event is part of the group so a push can never cancel a nightly
+# run either.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
@@ -80,17 +80,15 @@ permissions:
   contents: read
 
 env:
-  # Same values as the GitLab `variables:` block. GRADLE_USER_HOME stays
-  # in-tree so the cache step below captures it, exactly as on GitLab.
-  # (GIT_SUBMODULE_STRATEGY has no Actions equivalent; the checkout steps
-  # request recursive submodules instead.)
+  # GRADLE_USER_HOME stays in-tree so the cache step below captures it.
+  # (The checkout steps request recursive submodules.)
   GRADLE_USER_HOME: ${{ github.workspace }}/.ci-gradle-home
   ANDROID_USER_HOME: ${{ github.workspace }}/../ci-home/android-home
   GRADLE_OPTS: "-Dorg.gradle.caching=true"
 
 jobs:
   # ---------------------------------------------------------------------
-  # Path-filter detection (replaces GitLab per-job `changes:` rules).
+  # Path-filter detection (per-job path gating).
   # Runs on PR/dispatch only; filtered jobs treat a skipped `changes`
   # job via the !cancelled() pattern in their `if:` conditions.
   # ---------------------------------------------------------------------
@@ -126,7 +124,7 @@ jobs:
   # build needs whisper-android (and its nested whisper.cpp) present.
   # ---------------------------------------------------------------------
 
-  # GitLab: static-analysis (stage lint, extends .android-job).
+  # static-analysis (stage lint, extends .android-job).
   # Split into detekt + lint jobs that run in PARALLEL; the
   # static-analysis job below aggregates them so the gate keeps its name.
   detekt:
@@ -198,7 +196,7 @@ jobs:
           echo "detekt: ${{ needs.detekt.result }} / lint: ${{ needs.lint.result }}"
           test "${{ needs.detekt.result }}" = "success" && test "${{ needs.lint.result }}" = "success"
 
-  # GitLab: unit-tests (stage test, extends .android-job).
+  # unit-tests (stage test, extends .android-job).
   # Split into per-area matrix legs that run in PARALLEL; the unit-tests
   # job below aggregates them so the gate keeps its name.
   # fail-fast is off so one red leg never hides the others' results.
@@ -261,7 +259,7 @@ jobs:
           echo "unit-test legs: ${{ needs.unit-test-legs.result }}"
           test "${{ needs.unit-test-legs.result }}" = "success"
 
-  # Functions tests (NEW — the suite was never wired into GitLab CI).
+  # Functions tests (NEW — the suite was never wired into CI).
   # Node version matches functions/package.json engines.
   functions-tests:
     name: functions-tests
@@ -302,7 +300,7 @@ jobs:
           --only firestore,storage
           "npm --prefix functions run test:emulator"
 
-  # GitLab: assemble-release (stage test; feeds distribute-internal).
+  # assemble-release (stage test; feeds distribute-internal).
   # Retiered 2026-10-24 (Sean's CI philosophy): the signed release build
   # no longer gates PRs. It runs on main pushes (feeding the deploy lane),
   # nightly, and on manual dispatch from main. PRs stay compile-verified
@@ -351,17 +349,17 @@ jobs:
             .keystore-signed-flag
           # .keystore-signed-flag is a dotfile: upload-artifact v4 skips
           # hidden files unless told otherwise. distribute-internal
-          # hard-fails without this flag, exactly as on GitLab.
+          # hard-fails without this flag.
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
 
-  # GitLab: distribute-internal (stage deploy; main pushes only, never
+  # distribute-internal (stage deploy; main pushes only, never
   # schedule — the event split enforces this by construction here).
-  # DELTA: GitLab also needed unit-tests + static-analysis; on Actions
-  # those jobs do not run on push events (the gate model tests on the PR,
-  # main build+deploys), so this job needs assemble-release only — the
-  # same shape as Stratum's port.
+  # DELTA: this job previously also needed unit-tests +
+  # static-analysis; on Actions those jobs do not run on push events
+  # (the gate model tests on the PR, main build+deploys), so this job
+  # needs assemble-release only — the same shape as Stratum's.
   distribute-internal:
     name: distribute-internal
     runs-on: ubuntu-latest
@@ -392,7 +390,7 @@ jobs:
           if [ ${#APK_FILES[@]} -eq 0 ]; then echo "No APK found" && exit 1; fi
           if [ ${#APK_FILES[@]} -gt 1 ]; then echo "Multiple APKs found: ${APK_FILES[*]}" && exit 1; fi
           # firebase-tools is PINNED: bump the pin deliberately in a
-          # commit — never float on latest (GitLab rule, kept). HOME
+          # commit — never float on latest. HOME
           # points at a fresh temp dir for this call so no cached
           # firebase user login can shadow the service account: the
           # upload authenticates deterministically as the service

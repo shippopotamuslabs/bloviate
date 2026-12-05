@@ -1,8 +1,7 @@
-# Composite equivalent of the GitLab `.android-job` before_script:
-# Java toolchain, SDK licenses, the preview-channel platform the app
-# compiles against, the pinned NDK + CMake the whisper-android native
-# build requires, and the sdk.dir files the composite build resolves
-# per build.
+# Shared Android job setup: Java toolchain, SDK licenses, the
+# preview-channel platform the app compiles against, the pinned NDK +
+# CMake the whisper-android native build requires, and the sdk.dir
+# files the composite build resolves per build.
 #
 # Differences from Stratum's android-setup:
 # - NO google-services.json step: Bloviate commits app/google-services.json
@@ -12,7 +11,7 @@
 #   local.properties writes: the included whisper-android build does not
 #   see this repo's local.properties, so it gets its own sdk.dir.
 name: android-setup
-description: Shared Android job setup (port of .android-job before_script)
+description: Shared Android job setup
 
 inputs:
   java-version:
@@ -38,7 +37,7 @@ runs:
         # and judge sdkmanager by the install results instead.
         set +o pipefail
         # GitHub-hosted runners ship the Android SDK with ANDROID_HOME set,
-        # so the GitLab shell-executor fallback ($HOME/Android/Sdk) and the
+        # so a local shell-executor fallback ($HOME/Android/Sdk) and the
         # corrupt-CLI-bundle self-heal are unnecessary here.
         export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
         command -v sdkmanager || (echo "sdkmanager not found under $ANDROID_HOME" && exit 1)
