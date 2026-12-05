@@ -113,6 +113,9 @@ jobs:
           filters: |
             functions:
               - 'functions/**/*'
+              - 'firestore.rules'
+              - 'storage.rules'
+              - 'firebase.json'
               - '.github/workflows/ci.yml'
 
   # ---------------------------------------------------------------------
@@ -277,12 +280,27 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Restore Firebase emulator binaries cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: ${{ runner.os }}-firebase-emulators-15.34.0
       - name: Build and test functions
         working-directory: functions
         run: |
           npm ci --no-audit --no-fund
           npm run build
           npm test
+      - name: Run Firebase Emulator rules and integration tests
+        run: >-
+          npx --yes firebase-tools@15.34.0 emulators:exec
+          --project demo-bloviate-rules
+          --only firestore,storage
+          "npm --prefix functions run test:emulator"
 
   # GitLab: assemble-release (stage test; feeds distribute-internal).
   # Retiered 2026-10-24 (Sean's CI philosophy): the signed release build

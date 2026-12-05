@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// Bloviate does not use client-accessible Cloud Storage. Every path fails
+// closed for both unauthenticated and authenticated clients.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
