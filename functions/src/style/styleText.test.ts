@@ -63,20 +63,16 @@ const STYLED = "Yeah so I was thinking we should grab dinner tomorrow with Sarah
 function fakeStyleLimits(opts?: {
   maxPerDay?: number;
   maxPerMonth?: number;
-  maxTokens?: number;
   initialDayCount?: number;
   initialMonthCount?: number;
-  initialTokens?: number;
   failAccounting?: boolean;
 }) {
   const dayCounts = new Map<string, number>();
   const monthCounts = new Map<string, number>();
-  const monthTokens = new Map<string, number>();
   const reserves: { uid: string; dayKey: string; monthKey: string }[] = [];
   const added: { uid: string; monthKey: string; tokens: number }[] = [];
-  const maxPerDay = opts?.maxPerDay ?? 300;
-  const maxPerMonth = opts?.maxPerMonth ?? 5000;
-  const maxTokens = opts?.maxTokens ?? 20_000_000;
+  const maxPerDay = opts?.maxPerDay ?? 200;
+  const maxPerMonth = opts?.maxPerMonth ?? 2000;
 
   const store: StyleLimitStore = {
     async reserveStyleCall(uid, dayKey, monthKey) {
@@ -85,8 +81,7 @@ function fakeStyleLimits(opts?: {
       const mKey = `${uid}:${monthKey}`;
       const day = dayCounts.get(dKey) ?? opts?.initialDayCount ?? 0;
       const month = monthCounts.get(mKey) ?? opts?.initialMonthCount ?? 0;
-      const usedTokens = monthTokens.get(mKey) ?? opts?.initialTokens ?? 0;
-      if (day + 1 > maxPerDay || month + 1 > maxPerMonth || usedTokens >= maxTokens) {
+      if (day + 1 > maxPerDay || month + 1 > maxPerMonth) {
         throw new HttpsError("resource-exhausted", "Styling limit reached.");
       }
       dayCounts.set(dKey, day + 1);
@@ -96,11 +91,9 @@ function fakeStyleLimits(opts?: {
     async addNormalizedTokens(uid, monthKey, tokens) {
       if (opts?.failAccounting) throw new Error("accounting failed");
       added.push({ uid, monthKey, tokens });
-      const mKey = `${uid}:${monthKey}`;
-      monthTokens.set(mKey, (monthTokens.get(mKey) ?? opts?.initialTokens ?? 0) + tokens);
     },
   };
-  return { store, reserves, added, dayCounts, monthCounts, monthTokens };
+  return { store, reserves, added, dayCounts, monthCounts };
 }
 
 function makeHandler(

@@ -34,7 +34,6 @@ test("BLO-216 emulator: concurrent burst settles exactly at quota via Firestore 
   const store = adminStyleLimitStore({
     maxPerDay: 5,
     maxPerMonth: 100,
-    maxNormalizedTokensPerMonth: 20_000_000,
   });
 
   const results = await Promise.allSettled(
@@ -57,18 +56,26 @@ test("BLO-216 emulator: concurrent burst settles exactly at quota via Firestore 
   assert.equal(monthSnap.data()?.count, 5);
 });
 
-test("BLO-216 emulator: addNormalizedTokens shares users/{uid}/usage/{monthKey} with generateCustomStyle and enforces token cap", async () => {
-  const uid = "blo-216-token-user";
-  const dayKey = "2026-12-05";
+test("BLO-216 emulator: monthly cap enforces across days and addNormalizedTokens shares users/{uid}/usage/{monthKey}", async () => {
+  const uid = "blo-216-month-usage-user";
   const monthKey = "2026-12";
   const styleLimits = adminStyleLimitStore({
     maxPerDay: 100,
-    maxPerMonth: 100,
-    maxNormalizedTokensPerMonth: 1_000,
+    maxPerMonth: 2,
   });
   const genLimits = adminGenerationLimitStore();
 
-  await styleLimits.reserveStyleCall(uid, dayKey, monthKey);
+  await styleLimits.reserveStyleCall(uid, "2026-12-05", monthKey);
+  await styleLimits.reserveStyleCall(uid, "2026-12-06", monthKey);
+  await assert.rejects(
+    () => styleLimits.reserveStyleCall(uid, "2026-12-07", monthKey),
+    (err: unknown) => {
+      assert.ok(err instanceof HttpsError);
+      assert.equal(err.code, "resource-exhausted");
+      return true;
+    },
+  );
+
   await styleLimits.addNormalizedTokens(uid, monthKey, 600);
   await genLimits.addNormalizedTokens(uid, monthKey, 400);
 
@@ -76,13 +83,4 @@ test("BLO-216 emulator: addNormalizedTokens shares users/{uid}/usage/{monthKey} 
     .doc(generationUsageDocPath(uid, monthKey))
     .get();
   assert.equal(usageSnap.data()?.normalizedTokensUsed, 1_000);
-
-  await assert.rejects(
-    () => styleLimits.reserveStyleCall(uid, dayKey, monthKey),
-    (err: unknown) => {
-      assert.ok(err instanceof HttpsError);
-      assert.equal(err.code, "resource-exhausted");
-      return true;
-    },
-  );
 });

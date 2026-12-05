@@ -4,7 +4,7 @@ import { createLogger, hashUid } from "../observability/structuredLog";
 import { styleTextSessionId } from "../openrouterSession";
 import { fetchCustomStyleDoc, GOOGLE_PROVIDER_ID, isCustomStyleId, logSafeStyleId } from "./customStyleStore";
 import { screenCustomStyleFields } from "./customStyleScreening";
-import { generationDateKeys } from "./customGenerationLimits";
+import { utcDateKeys } from "./fairUseLimits";
 import { styleById, type StyleDefinition } from "./styleCatalog";
 import { adminStyleLimitStore, type StyleLimitStore } from "./styleLimits";
 import { buildStylePrompt } from "./stylePromptBuilder";
@@ -134,7 +134,7 @@ export function createStyleTextHandler(
       throw new HttpsError("invalid-argument", "Unknown styleId.");
     }
     const now = deps.now ?? Date.now;
-    const { dayKey, monthKey } = generationDateKeys(now());
+    const { dayKey, monthKey } = utcDateKeys(now());
     try {
       await deps.limits.reserveStyleCall(uid, dayKey, monthKey);
     } catch (err) {
@@ -145,92 +145,75 @@ export function createStyleTextHandler(
       });
       throw err;
     }
+
+    const logAttemptRecord = (
+      a: AttemptRecord,
+      overrides?: { model?: string; provider?: string },
+    ): void => {
+      deps.log({
+        uidHash,
+        styleId: safeStyleId,
+        model: overrides?.model ?? a.model,
+        provider: overrides?.provider,
+        degraded: a.degraded,
+        outcome: a.outcome,
+        promptTokens: a.promptTokens,
+        completionTokens: a.completionTokens,
+        reasoningTokens: a.reasoningTokens,
+        normalizedTokens: a.normalizedTokens ?? 0,
+        latencyMs: a.latencyMs,
+        estimatedCostUsd: a.estimatedCostUsd,
+      });
+    };
+
+    const account = async (attempts: AttemptRecord[]): Promise<void> => {
+      if (attempts.length === 0) return;
+      const total = attempts.reduce((sum, a) => sum + (a.normalizedTokens ?? 0), 0);
+      try {
+        await deps.limits.addNormalizedTokens(uid, monthKey, total);
+      } catch {
+        deps.log({ uidHash, styleId: safeStyleId, outcome: "accounting-error" });
+      }
+    };
+
     const prompt = buildStylePrompt(style, transcript);
-    let attempts: AttemptRecord[] = [];
     let result: Awaited<ReturnType<typeof runStyleChain>>;
     try {
-      try {
-        result = await runStyleChain({
-          complete: deps.complete,
-          system: prompt.system,
-          user: prompt.user,
-          sourceText: transcript,
-          isCustomStyle: style.category === "custom",
-          now,
-        });
-        attempts = result.attempts;
-      } catch (err) {
-        if (err instanceof StyleChainError) {
-          attempts = err.attempts;
-          for (const a of err.attempts) {
-            deps.log({
-              uidHash,
-              styleId: safeStyleId,
-              model: a.model,
-              provider: undefined,
-              degraded: a.degraded,
-              outcome: a.outcome,
-              promptTokens: a.promptTokens,
-              completionTokens: a.completionTokens,
-              reasoningTokens: a.reasoningTokens,
-              normalizedTokens: a.normalizedTokens ?? 0,
-              latencyMs: a.latencyMs,
-              estimatedCostUsd: a.estimatedCostUsd,
-            });
-          }
-          // Today's client contract: FellBack -> keep local text; a server chain
-          // failure maps to this single code (ENC-151 will treat it as such).
-          throw new HttpsError("unavailable", "style-unavailable");
+      result = await runStyleChain({
+        complete: deps.complete,
+        system: prompt.system,
+        user: prompt.user,
+        sourceText: transcript,
+        isCustomStyle: style.category === "custom",
+        now,
+      });
+    } catch (err) {
+      if (err instanceof StyleChainError) {
+        for (const a of err.attempts) {
+          logAttemptRecord(a);
         }
-        throw err;
+        await account(err.attempts);
+        // Today's client contract: FellBack -> keep local text; a server chain
+        // failure maps to this single code (ENC-151 will treat it as such).
+        throw new HttpsError("unavailable", "style-unavailable");
       }
-      for (const a of result.attempts) {
-        deps.log({
-          uidHash,
-          styleId: safeStyleId,
-          model: a.model,
-          provider: a.outcome === "styled" ? result.provider : undefined,
-          degraded: a.degraded,
-          outcome: a.outcome,
-          promptTokens: a.promptTokens,
-          completionTokens: a.completionTokens,
-          reasoningTokens: a.reasoningTokens,
-          normalizedTokens: a.normalizedTokens ?? 0,
-          latencyMs: a.latencyMs,
-          estimatedCostUsd: a.estimatedCostUsd,
-        });
-      }
-      const last = result.attempts[result.attempts.length - 1];
-      if (last) {
-        deps.log({
-          uidHash,
-          styleId: safeStyleId,
-          model: result.model,
-          provider: result.provider,
-          degraded: last.degraded,
-          outcome: last.outcome,
-          promptTokens: last.promptTokens,
-          completionTokens: last.completionTokens,
-          reasoningTokens: last.reasoningTokens,
-          normalizedTokens: last.normalizedTokens ?? 0,
-          latencyMs: last.latencyMs,
-          estimatedCostUsd: last.estimatedCostUsd,
-        });
-      }
-      // BLO-148: model/provider ride along so the client can attach real
-      // provenance to a user-initiated report. Additive fields only; the
-      // styledText contract is unchanged.
-      return { styledText: result.text, model: result.model, provider: result.provider ?? null };
-    } finally {
-      if (attempts.length > 0) {
-        const total = attempts.reduce((sum, a) => sum + (a.normalizedTokens ?? 0), 0);
-        try {
-          await deps.limits.addNormalizedTokens(uid, monthKey, total);
-        } catch {
-          deps.log({ uidHash, styleId: safeStyleId, outcome: "accounting-error" });
-        }
-      }
+      throw err;
     }
+
+    for (const a of result.attempts) {
+      logAttemptRecord(a, {
+        provider: a.outcome === "styled" ? result.provider : undefined,
+      });
+    }
+    const last = result.attempts[result.attempts.length - 1];
+    if (last) {
+      logAttemptRecord(last, { model: result.model, provider: result.provider });
+    }
+    await account(result.attempts);
+    // BLO-148: model/provider ride along so the client can attach real
+    // provenance to a user-initiated report. Additive fields only; the
+    // styledText contract is unchanged.
+    return { styledText: result.text, model: result.model, provider: result.provider ?? null };
   };
 }
 
