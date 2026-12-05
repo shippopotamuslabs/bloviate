@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
-import { createLogger } from "../observability/structuredLog";
+import { createLogger, hashUid } from "../observability/structuredLog";
 import { styleTextSessionId } from "../openrouterSession";
-import { fetchCustomStyleDoc, GOOGLE_PROVIDER_ID } from "./customStyleStore";
+import { fetchCustomStyleDoc, GOOGLE_PROVIDER_ID, isCustomStyleId, logSafeStyleId } from "./customStyleStore";
 import { screenCustomStyleFields } from "./customStyleScreening";
 import { styleById, type StyleDefinition } from "./styleCatalog";
 import { buildStylePrompt } from "./stylePromptBuilder";
@@ -33,11 +32,9 @@ export function parseStyleTextRequest(data: unknown): StyleTextRequestData {
   }
   const styleId = data.styleId;
   // Shape check only: built-in ids resolve against the catalog, while
-  // custom- ids defer to per-user Firestore resolution after entitlement.
-  if (typeof styleId !== "string" || styleId.length === 0) {
-    throw new HttpsError("invalid-argument", "Unknown styleId.");
-  }
-  if (!styleId.startsWith("custom-") && !styleById(styleId)) {
+  // custom- ids must match the bounded custom-id pattern before any Admin
+  // SDK read or logging.
+  if (typeof styleId !== "string" || (!styleById(styleId) && !isCustomStyleId(styleId))) {
     throw new HttpsError("invalid-argument", "Unknown styleId.");
   }
   const transcript = data.transcript;
@@ -46,10 +43,6 @@ export function parseStyleTextRequest(data: unknown): StyleTextRequestData {
   }
   // No character-length check of any kind (amended ruling: no per-call cap).
   return { styleId, transcript };
-}
-
-export function hashUid(uid: string): string {
-  return createHash("sha256").update(uid).digest("hex");
 }
 
 export type StyleTextAuth = {
@@ -77,6 +70,7 @@ export function createStyleTextHandler(
     }
     const { styleId, transcript } = parseStyleTextRequest(request.data);
     const uidHash = hashUid(uid);
+    const safeStyleId = logSafeStyleId(styleId);
     // Entitlement MUST precede any model call; its permission-denied propagates.
     // A rejection is logged with the uid hash before propagating (ENC-187):
     // without this record a rejected call leaves zero structured function
@@ -87,7 +81,7 @@ export function createStyleTextHandler(
     } catch (err) {
       deps.log({
         uidHash,
-        styleId,
+        styleId: safeStyleId,
         outcome: err instanceof HttpsError ? err.code : "entitlement-error",
       });
       throw err;
@@ -95,7 +89,7 @@ export function createStyleTextHandler(
     // Catalog resolution, after entitlement so no provider/model call happens
     // on any reject path below.
     let style = styleById(styleId);
-    if (!style && styleId.startsWith("custom-")) {
+    if (!style && isCustomStyleId(styleId)) {
       if (request.auth?.signInProvider !== GOOGLE_PROVIDER_ID) {
         throw new HttpsError("permission-denied", "Google sign-in required for custom styles.");
       }
@@ -115,7 +109,7 @@ export function createStyleTextHandler(
       if (legacyHit) {
         deps.log({
           uidHash,
-          styleId,
+          styleId: safeStyleId,
           outcome: "screened-legacy",
           screeningCode: legacyHit.code,
         });
@@ -144,7 +138,7 @@ export function createStyleTextHandler(
         for (const a of err.attempts) {
           deps.log({
             uidHash,
-            styleId,
+            styleId: safeStyleId,
             model: a.model,
             provider: undefined,
             degraded: a.degraded,
@@ -165,7 +159,7 @@ export function createStyleTextHandler(
     for (const a of result.attempts) {
       deps.log({
         uidHash,
-        styleId,
+        styleId: safeStyleId,
         model: a.model,
         provider: a.outcome === "styled" ? result.provider : undefined,
         degraded: a.degraded,
@@ -181,7 +175,7 @@ export function createStyleTextHandler(
     if (last) {
       deps.log({
         uidHash,
-        styleId,
+        styleId: safeStyleId,
         model: result.model,
         provider: result.provider,
         degraded: last.degraded,

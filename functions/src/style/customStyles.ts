@@ -12,8 +12,7 @@ import { randomUUID } from "node:crypto";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
 import { screenCustomStyleFields } from "./customStyleScreening";
-import { createLogger } from "../observability/structuredLog";
-import { hashUid } from "./styleText";
+import { createLogger, hashUid } from "../observability/structuredLog";
 import {
   adminCustomStyleStore,
   CUSTOM_STYLE_SCHEMA_VERSION,

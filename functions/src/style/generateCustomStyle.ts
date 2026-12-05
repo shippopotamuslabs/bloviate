@@ -16,7 +16,7 @@
  */
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
-import { createLogger } from "../observability/structuredLog";
+import { createLogger, hashUid } from "../observability/structuredLog";
 import { sanitizeOpenRouterSessionId } from "../openrouterSession";
 import { GOOGLE_PROVIDER_ID, withSafetyClauses } from "./customStyleStore";
 import {
@@ -53,7 +53,6 @@ import {
   screenCustomStyleFields,
   screenStyleText,
 } from "./customStyleScreening";
-import { hashUid } from "./styleText";
 
 export const GENERATION_TEMPERATURE = 0.7;
 export const GENERATION_MAX_TOKENS = 3500;

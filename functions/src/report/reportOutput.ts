@@ -21,10 +21,9 @@
 import { createHash } from "node:crypto";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { createLogger } from "../observability/structuredLog";
+import { createLogger, hashUid } from "../observability/structuredLog";
 import { GOOGLE_PROVIDER_ID, isCustomStyleId } from "../style/customStyleStore";
 import { styleById } from "../style/styleCatalog";
-import { hashUid } from "../style/styleText";
 
 export const REPORT_REASONS = ["offensive", "sexual", "hateful", "wrong", "other"] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];

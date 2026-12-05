@@ -10,13 +10,20 @@
  */
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
+import { hashUid } from "../observability/structuredLog";
 import { styleById, type FewShot, type StyleDefinition } from "./styleCatalog";
 
 export const CUSTOM_STYLE_SCHEMA_VERSION = 1;
 export const CUSTOM_STYLE_ID_PREFIX = "custom-";
+export const MAX_CUSTOM_STYLE_ID_CHARS = 128;
 export const MAX_CUSTOM_STYLES_PER_USER = 50;
 
-export const CUSTOM_STYLE_ID_PATTERN = /^custom-[^/\\\s]+$/;
+const CUSTOM_STYLE_ID_SUFFIX_MAX = MAX_CUSTOM_STYLE_ID_CHARS - CUSTOM_STYLE_ID_PREFIX.length;
+const ESCAPED_CUSTOM_STYLE_ID_PREFIX = CUSTOM_STYLE_ID_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export const CUSTOM_STYLE_ID_PATTERN = new RegExp(
+  `^${ESCAPED_CUSTOM_STYLE_ID_PREFIX}[A-Za-z0-9_-]{1,${CUSTOM_STYLE_ID_SUFFIX_MAX}}$`,
+);
 
 export const FACTS_CLAUSE =
   "NEVER change facts, names, numbers, dates, or quoted text — style the telling, never the truth.";
@@ -74,6 +81,19 @@ function isFiniteNumber(value: unknown): value is number {
 
 export function isCustomStyleId(value: unknown): value is string {
   return typeof value === "string" && CUSTOM_STYLE_ID_PATTERN.test(value);
+}
+
+/**
+ * Safe styleId representation for Cloud Logging: built-in catalog ids log
+ * verbatim, valid custom ids log a fixed-length hash marker, and anything else
+ * logs "invalid". Never emits raw user-supplied strings.
+ */
+export function logSafeStyleId(styleId: string): string {
+  if (styleById(styleId)) return styleId;
+  if (isCustomStyleId(styleId)) {
+    return `custom:${hashUid(styleId).slice(0, 16)}`;
+  }
+  return "invalid";
 }
 
 /** Client-supplied definition shape: exactly the six style fields, id optional. */
@@ -332,6 +352,7 @@ export function adminCustomStyleStore(): CustomStyleStore {
 
 /** Production styleText seam: fetch one validated custom style, else null. */
 export async function fetchCustomStyleDoc(uid: string, styleId: string): Promise<StyleDefinition | null> {
+  if (!isCustomStyleId(styleId)) return null;
   const data = await adminCustomStyleStore().get(uid, styleId);
   if (data === null) return null;
   const canonical = validateCustomStyleDoc(styleId, data);

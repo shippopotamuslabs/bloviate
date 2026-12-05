@@ -4,8 +4,9 @@ import { HttpsError } from "firebase-functions/v2/https";
 import {
   createStyleTextHandler,
   parseStyleTextRequest,
-  hashUid,
 } from "./styleText";
+import { hashUid } from "../observability/structuredLog";
+import { fetchCustomStyleDoc, logSafeStyleId } from "./customStyleStore";
 import {
   PRIMARY_MODEL,
   FALLBACK_MODEL,
@@ -574,4 +575,97 @@ test("BLO-149: restricted primary output advances to a clean fallback result", a
   });
   assert.equal(res.styledText, STYLED);
   assert.equal(res.model, FALLBACK_MODEL);
+});
+
+test("BLO-219: multi-MB styleId rejected before entitlement, Admin SDK read, and logging", async () => {
+  const multiMbId = "custom-" + "a".repeat(2_000_000);
+  let entitledCalls = 0;
+  let fetchCalls = 0;
+  const { handler, requests, records } = makeHandler([{ kind: "return", content: STYLED }], {
+    assertEntitled: async () => {
+      entitledCalls++;
+    },
+    fetchCustomStyle: async () => {
+      fetchCalls++;
+      return CUSTOM_DEF;
+    },
+  });
+  await assert.rejects(
+    () => handler({ auth: GOOGLE_AUTH, data: { styleId: multiMbId, transcript: SOURCE } }),
+    (e: unknown) => assertCode(e, "invalid-argument"),
+  );
+  assert.equal(entitledCalls, 0);
+  assert.equal(fetchCalls, 0);
+  assert.equal(requests.length, 0);
+  assert.equal(records.length, 0);
+});
+
+test("BLO-219: slash and malformed custom styleIds rejected with invalid-argument before read or log", async () => {
+  const malformed = [
+    "custom-a/b",
+    "custom-a/sub/doc",
+    "custom-a\\b",
+    "custom-a b",
+    "custom-a\nb",
+    "custom-",
+    "custom-..",
+    "custom-" + "x".repeat(122),
+  ];
+  for (const badId of malformed) {
+    let entitledCalls = 0;
+    let fetchCalls = 0;
+    const { handler, requests, records } = makeHandler([{ kind: "return", content: STYLED }], {
+      assertEntitled: async () => {
+        entitledCalls++;
+      },
+      fetchCustomStyle: async () => {
+        fetchCalls++;
+        return CUSTOM_DEF;
+      },
+    });
+    await assert.rejects(
+      () => handler({ auth: GOOGLE_AUTH, data: { styleId: badId, transcript: SOURCE } }),
+      (e: unknown) => assertCode(e, "invalid-argument"),
+      badId,
+    );
+    assert.equal(entitledCalls, 0, badId);
+    assert.equal(fetchCalls, 0, badId);
+    assert.equal(requests.length, 0, badId);
+    assert.equal(records.length, 0, badId);
+  }
+});
+
+test("BLO-219: logs redact custom styleId on rejection and success, keep built-in id", async () => {
+  const customId = "custom-secret-name-99";
+  const expectedMarker = logSafeStyleId(customId);
+  assert.match(expectedMarker, /^custom:[0-9a-f]{16}$/);
+
+  const denied = makeHandler([{ kind: "return", content: STYLED }], {
+    assertEntitled: async () => {
+      throw new HttpsError("permission-denied", "Bloviate styles subscription required.");
+    },
+  });
+  await assert.rejects(
+    () => denied.handler({ auth: GOOGLE_AUTH, data: { styleId: customId, transcript: SOURCE } }),
+    (e: unknown) => assertCode(e, "permission-denied"),
+  );
+  const deniedBlob = JSON.stringify(denied.records);
+  assert.ok(!deniedBlob.includes(customId), "raw custom styleId leaked on rejection log");
+  assert.ok(deniedBlob.includes(expectedMarker), "redacted marker missing on rejection log");
+
+  const allowed = makeHandler([{ kind: "return", content: STYLED }], {
+    fetchCustomStyle: async () => ({ ...CUSTOM_DEF, id: customId }),
+  });
+  await allowed.handler({ auth: GOOGLE_AUTH, data: { styleId: customId, transcript: SOURCE } });
+  const allowedBlob = JSON.stringify(allowed.records);
+  assert.ok(!allowedBlob.includes(customId), "raw custom styleId leaked on success log");
+  assert.ok(allowedBlob.includes(expectedMarker), "redacted marker missing on success log");
+  assert.equal(logSafeStyleId("polish"), "polish");
+  assert.equal(logSafeStyleId("custom-a/b"), "invalid");
+});
+
+test("BLO-219: fetchCustomStyleDoc rejects invalid custom styleId without Firestore access", async () => {
+  // Without an initialized Firebase Admin app, any Firestore call would throw.
+  assert.equal(await fetchCustomStyleDoc(UID, "custom-a/b"), null);
+  assert.equal(await fetchCustomStyleDoc(UID, "custom-" + "a".repeat(200)), null);
 });

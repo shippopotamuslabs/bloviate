@@ -30,9 +30,8 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { createLogger } from "../observability/structuredLog";
+import { createLogger, hashUid } from "../observability/structuredLog";
 import { GOOGLE_PROVIDER_ID } from "../style/customStyleStore";
-import { hashUid } from "../style/styleText";
 
 export const RECENT_LOGIN_WINDOW_SECONDS = 600;
 export const REQUIRES_RECENT_LOGIN_MESSAGE = "requires-recent-login";
