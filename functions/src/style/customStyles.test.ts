@@ -11,7 +11,9 @@ import {
   customStyleCollectionPath,
   customStyleDocPath,
   FACTS_CLAUSE,
+  isCustomStyleId,
   LANGUAGE_CLAUSE,
+  MAX_CUSTOM_STYLE_ID_CHARS,
   MAX_DESCRIPTION,
   MAX_SAMPLE,
   MAX_SYSTEM_INSTRUCTIONS,
@@ -612,4 +614,22 @@ test("BLO-149: profane and edgy styles still save (permissive by design)", async
     },
   });
   assert.equal(res.style.displayName, "Filthy Pirate");
+});
+
+test("BLO-219: isCustomStyleId enforces strict character set and 128-char bound", () => {
+  assert.equal(MAX_CUSTOM_STYLE_ID_CHARS, 128);
+  const maxValid = "custom-" + "a".repeat(121);
+  assert.equal(maxValid.length, 128);
+  assert.equal(isCustomStyleId(maxValid), true);
+  assert.equal(isCustomStyleId("custom-a_b-123"), true);
+
+  assert.equal(isCustomStyleId("custom-" + "a".repeat(122)), false);
+  assert.equal(isCustomStyleId("custom-" + "a".repeat(1_000_000)), false);
+  assert.equal(isCustomStyleId("custom-"), false);
+  assert.equal(isCustomStyleId("custom-a/b"), false);
+  assert.equal(isCustomStyleId("custom-a\\b"), false);
+  assert.equal(isCustomStyleId("custom-a b"), false);
+  assert.equal(isCustomStyleId("custom-a.b"), false);
+  assert.equal(isCustomStyleId("polish"), false);
+  assert.equal(isCustomStyleId(null), false);
 });
