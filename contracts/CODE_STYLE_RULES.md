@@ -99,9 +99,9 @@ Bloviate's version below adds the local Detekt line-length allowance.
 - Unit tests: JUnit 5 + Turbine for Flow testing + **hand-written fakes** for Bloviate-owned ports (see `UNIT_TESTING.md`). Fakes live in the module's `src/test` source set until a shared testing module exists. MockK only for third-party SDK boundaries with `@Suppress` + justification; no `verify` in ViewModel tests.
 - Compose UI tests: `createComposeRule()` with semantic matchers.
 - Test names: `fun methodName_condition_expectedResult()` or backtick descriptive names.
-- Fakes for previews live alongside models. Fakes for tests live in the test source set (shared fakes move to a shared testing module in the same MR that creates it).
+- Fakes for previews live alongside models. Fakes for tests live in the test source set (shared fakes move to a shared testing module in the same PR that creates it).
 - Architecture/style beyond Detekt's built-in rules is agent-enforced (see `ARCHITECTURE_RULES.md` §3.4): ViewModels use-case-only, no domain types in composables/UiState. `./gradlew detekt` must pass at `maxIssues: 0`.
-- All work is ticketed in Linear (team `BLO`, project Bloviate) per `AGENTS.md` §3.7 — one MR per sub-issue, `Fixes BLO-xx` in the MR description.
+- All work is ticketed in Linear (team `BLO`, project Bloviate) per `AGENTS.md` §3.7 — one PR per sub-issue, `Fixes BLO-xx` in the PR description.
 
 ### 8.1 Test Coverage Discipline (Agent Mandate)
 
@@ -109,7 +109,7 @@ Canon: `contracts/gospel/CODE-STYLE-GOSPEL.md` §8.1 (also `contracts/gospel/TES
 
 ---
 
-## 9. Executable Validation (Agent MUST run before TASK_STATUS: COMPLETE)
+## 9. Executable Validation (Agent MUST run before declaring a task complete)
 
 1. **Check Formatting:** Run `./gradlew ktlintCheck` or a module-scoped ktlint task when iterating. Fix any reported styling errors.
 2. **Run Tests:** Run the narrowest affected test task, e.g. `./gradlew :app:testDebugUnitTest --tests "*ChangedClass*"`, then broaden to `./gradlew testDebugUnitTest` before merge-sized changes.

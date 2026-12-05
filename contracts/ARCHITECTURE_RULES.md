@@ -163,7 +163,7 @@ Architecture Gospel: `contracts/gospel/ARCHITECTURE-GOSPEL.md` §12.4.
 - These rules are now **compiler-backed at the module boundary** (ENC-159): `:core:domain`/`:core:application` cannot import `:app` code, so a use case can never reach a `data/` class and domain can never reach application. Inside the single `:app` module, ViewModel → use-case-only remains agent-enforced (Enclave enforces the twin rule there with a custom Detekt rule set; if Bloviate grows one, this section is its spec). Do not add suppressions to hide layering debt — file a BLO sub-issue instead.
 
 ### 3.5 Linear Ticketing
-All implementation work follows `AGENTS.md` §3.7 (Linear team `BLO`, project Bloviate, chunk-based trunk workflow, one MR per sub-issue, `Fixes BLO-xx` in the MR description). Architecture changes without a ticket are out of contract.
+All implementation work follows `AGENTS.md` §3.7 (Linear team `BLO`, project Bloviate, chunk-based trunk workflow, one PR per sub-issue, `Fixes BLO-xx` in the PR description). Architecture changes without a ticket are out of contract.
 
 ---
 
@@ -263,7 +263,7 @@ or real ViewModels (use fake presentation models).
 - No blocking work in composables. No audio or transcription work on the main thread.
 - The stop→insert path is the product's latency budget: nothing may be added to it without measuring on device (see `TRANSCRIPTION_RULES.md`).
 
-## 10. Executable Validation (Agent MUST run before TASK_STATUS: COMPLETE)
+## 10. Executable Validation (Agent MUST run before declaring a task complete)
 
 1. **Check App Compilation:** Run `./gradlew :app:assembleDebug`.
 2. **Verify Imports/Style:** Run `./gradlew ktlintCheck` and `./gradlew detekt` (required, `maxIssues: 0`).

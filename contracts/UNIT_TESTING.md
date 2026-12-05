@@ -33,7 +33,7 @@ Gospel: `contracts/gospel/TESTING-GOSPEL.md` §6.2.
   application port, with `seed`/`setShouldFail`/`clear` toggles) live in
   the app module's `src/test` source set today. Bloviate has **no
   `:core:testing` module yet** — when one is created, a new application
-  port must ship its fake there in the same MR. Feature-local fakes only
+  port must ship its fake there in the same PR. Feature-local fakes only
   when single-use.
 - **Robolectric use here:** tests requiring Android framework APIs on the
   JVM (e.g., accessibility node handling, clipboard/insertion logic).
@@ -166,4 +166,4 @@ Any agent creating new features **MUST** include a matching unit test file in th
 Canon: `contracts/gospel/TESTING-GOSPEL.md` §6.5.1.
 
 ### 5.2 Detekt & Linear gates
-`./gradlew detekt` must pass at `maxIssues: 0`. The no-MockK / no-`verify` rules above are agent-enforced in this repo (Enclave machine-enforces its twins with a custom Detekt rule set Bloviate does not have yet). Work follows `AGENTS.md` §3.7: one MR per Linear sub-issue with `Fixes BLO-xx` in the MR description.
+`./gradlew detekt` must pass at `maxIssues: 0`. The no-MockK / no-`verify` rules above are agent-enforced in this repo (Enclave machine-enforces its twins with a custom Detekt rule set Bloviate does not have yet). Work follows `AGENTS.md` §3.7: one PR per Linear sub-issue with `Fixes BLO-xx` in the PR description.
