@@ -7,7 +7,7 @@
 > dashboard design language (§1, §2). The user directed both changes
 > verbatim ("It should just be dark themed… I want it to look more like
 > a good polished dashboard"), which is the authorization for editing
-> this contract's theme sections in the ENC-75 MRs.
+> this contract's theme sections in the ENC-75 PRs.
 
 > **v1.2 amendment (2026-10-19, ENC-85, under the user's explicit
 > direction — his Contract Waiver for this edit):** the app's colors are
