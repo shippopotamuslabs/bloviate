@@ -147,13 +147,13 @@ Logs never contain persona text, transcripts, or generated content —
 only uid hashes, outcome codes, and screening codes. The user-initiated
 report flow is the only content-upload path.
 
-## Firestore rules note
+## Firestore and Storage rules note
 
-This repo has no `firestore.rules` file; rules are managed in the
-Firebase console. The deployed rules are **deny-all for clients**
-(verified in the 2026-10-24 console security audit): every read and
-write goes through callables / the Admin SDK. That posture already
-covers the new collections — `reports` and `deletedAccounts` are
-callable-only by construction, and no rules change is needed for this
-work. If the rules are ever relaxed per-collection, keep both of these
-at no client access.
+Deny-all client rules live at the repository root in `firestore.rules` and
+`storage.rules`, wired into `firebase.json` (`allow read, write: if false;`
+for both unauthenticated and authenticated clients). Every read and write
+goes through callables / the Admin SDK, and the `functions-tests` CI job
+verifies deny-all enforcement against the Firebase Emulators on every PR.
+That posture already covers `reports`, `deletedAccounts`, `entitlement`,
+`customStyles`, limit collections, and `usage`. If rules are ever relaxed
+per-collection, keep all of those paths at no client access.

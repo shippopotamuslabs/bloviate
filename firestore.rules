@@ -1,0 +1,29 @@
+rules_version = '2';
+
+// ===============================================================
+// Bloviate Firestore Security Rules — Strict Deny-All Posture
+// ===============================================================
+//
+// Bloviate's entire server-side access model goes through Firebase
+// Cloud Functions callables and the Firebase Admin SDK, which bypass
+// Firestore Security Rules. No client path may ever be opened directly.
+//
+// Server-only collections/paths (Admin SDK only; all client access denied):
+//   - users/{uid}/entitlement/*
+//   - users/{uid}/customStyles/*
+//   - users/{uid}/customGenerationLimits/*
+//   - users/{uid}/usage/*
+//   - deletedAccounts/{uid}
+//   - reports/*
+//   - All other unmatched document paths
+//
+// Every read and write from unauthenticated and authenticated clients
+// fails closed.
+// ===============================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
