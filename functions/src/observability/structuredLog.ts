@@ -26,6 +26,13 @@
  */
 export type LogSeverity = "DEBUG" | "INFO" | "NOTICE" | "WARNING" | "ERROR" | "CRITICAL";
 
+import { createHash } from "node:crypto";
+
+/** One-way SHA-256 hex digest for pseudonymous uid correlation in logs. */
+export function hashUid(uid: string): string {
+  return createHash("sha256").update(uid).digest("hex");
+}
+
 /** Structured context attached to every record. Extra keys pass through verbatim. */
 export interface LogContext {
   service?: string;

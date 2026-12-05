@@ -60,7 +60,7 @@ import {
   type CompletionRequest,
   type CompletionUsage,
 } from "./providerChain";
-import { hashUid } from "./styleText";
+import { hashUid } from "../observability/structuredLog";
 
 const UID = "user-generate-1";
 const GOOGLE_AUTH = { uid: UID, signInProvider: "google.com" };

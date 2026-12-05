@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
-import { createLogger } from "../observability/structuredLog";
+import { createLogger, hashUid } from "../observability/structuredLog";
 import { styleTextSessionId } from "../openrouterSession";
-import { fetchCustomStyleDoc, GOOGLE_PROVIDER_ID, isCustomStyleId } from "./customStyleStore";
+import { fetchCustomStyleDoc, GOOGLE_PROVIDER_ID, isCustomStyleId, logSafeStyleId } from "./customStyleStore";
 import { screenCustomStyleFields } from "./customStyleScreening";
 import { styleById, type StyleDefinition } from "./styleCatalog";
 import { buildStylePrompt } from "./stylePromptBuilder";
@@ -44,23 +43,6 @@ export function parseStyleTextRequest(data: unknown): StyleTextRequestData {
   }
   // No character-length check of any kind (amended ruling: no per-call cap).
   return { styleId, transcript };
-}
-
-export function hashUid(uid: string): string {
-  return createHash("sha256").update(uid).digest("hex");
-}
-
-/**
- * Safe styleId representation for Cloud Logging: built-in catalog ids log
- * verbatim, valid custom ids log a fixed-length hash marker, and anything else
- * logs "invalid". Never emits raw user-supplied strings.
- */
-export function logSafeStyleId(styleId: string): string {
-  if (styleById(styleId)) return styleId;
-  if (isCustomStyleId(styleId)) {
-    return `custom:${createHash("sha256").update(styleId).digest("hex").slice(0, 16)}`;
-  }
-  return "invalid";
 }
 
 export type StyleTextAuth = {

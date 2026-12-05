@@ -4,10 +4,9 @@ import { HttpsError } from "firebase-functions/v2/https";
 import {
   createStyleTextHandler,
   parseStyleTextRequest,
-  hashUid,
-  logSafeStyleId,
 } from "./styleText";
-import { fetchCustomStyleDoc } from "./customStyleStore";
+import { hashUid } from "../observability/structuredLog";
+import { fetchCustomStyleDoc, logSafeStyleId } from "./customStyleStore";
 import {
   PRIMARY_MODEL,
   FALLBACK_MODEL,
