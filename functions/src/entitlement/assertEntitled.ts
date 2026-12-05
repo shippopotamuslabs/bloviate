@@ -31,6 +31,10 @@ export function entitlementDocPath(uid: string, docId: string): string {
   return `users/${uid}/entitlement/${docId}`;
 }
 
+export function deletedAccountDocPath(uid: string): string {
+  return `deletedAccounts/${uid}`;
+}
+
 function defaultEntitlementFirestore(): EntitlementFirestore {
   return getFirestore();
 }
@@ -72,6 +76,15 @@ export function isEntitledFromDocs(docs: EntitlementDocs, nowMs: number): boolea
   return isFiniteNumber(play.expiryTimeMillis) && play.expiryTimeMillis > nowMs;
 }
 
+export async function isAccountDeleted(
+  uid: string,
+  getFirestore?: () => EntitlementFirestore,
+): Promise<boolean> {
+  const db = (getFirestore ?? entitlementFirestoreGetter)();
+  const tombstoneSnap = await db.doc(deletedAccountDocPath(uid)).get();
+  return tombstoneSnap.exists;
+}
+
 export async function isUserEntitled(
   uid: string,
   nowMs?: number,
@@ -83,8 +96,7 @@ export async function isUserEntitled(
   // delayed billing/backend write recreates its entitlement docs after
   // deletion. The tombstone lives outside users/{uid} so recursive
   // deletion of the user subtree cannot remove it.
-  const tombstoneSnap = await db.doc(`deletedAccounts/${uid}`).get();
-  if (tombstoneSnap.exists) {
+  if (await isAccountDeleted(uid, () => db)) {
     return false;
   }
   const overrideSnap = await db.doc(entitlementDocPath(uid, OVERRIDE_ENTITLEMENT_DOC_ID)).get();
