@@ -14,9 +14,10 @@ import { styleById, type FewShot, type StyleDefinition } from "./styleCatalog";
 
 export const CUSTOM_STYLE_SCHEMA_VERSION = 1;
 export const CUSTOM_STYLE_ID_PREFIX = "custom-";
+export const MAX_CUSTOM_STYLE_ID_CHARS = 128;
 export const MAX_CUSTOM_STYLES_PER_USER = 50;
 
-export const CUSTOM_STYLE_ID_PATTERN = /^custom-[^/\\\s]+$/;
+export const CUSTOM_STYLE_ID_PATTERN = /^custom-[A-Za-z0-9_-]{1,121}$/;
 
 export const FACTS_CLAUSE =
   "NEVER change facts, names, numbers, dates, or quoted text — style the telling, never the truth.";
@@ -332,6 +333,7 @@ export function adminCustomStyleStore(): CustomStyleStore {
 
 /** Production styleText seam: fetch one validated custom style, else null. */
 export async function fetchCustomStyleDoc(uid: string, styleId: string): Promise<StyleDefinition | null> {
+  if (!isCustomStyleId(styleId)) return null;
   const data = await adminCustomStyleStore().get(uid, styleId);
   if (data === null) return null;
   const canonical = validateCustomStyleDoc(styleId, data);
