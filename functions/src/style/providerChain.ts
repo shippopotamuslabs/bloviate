@@ -4,14 +4,11 @@ import { classifyStyleOutput } from "./styleOutputGuard";
 
 export const PRIMARY_MODEL = "deepseek/deepseek-v4.1-flash-1017";
 export const FALLBACK_MODEL = "google/gemini-3.1-flash-lite";
-export const PRIMARY_PROVIDER_ORDER: readonly string[] = [
-  "inference-net/fp8",
-  "together",
-  "baseten",
-  "fireworks",
-  "crusoe/fp8",
-  "deepinfra/fp8",
-];
+// BLO-230: DeepSeek polishing is pinned to Baseten only — it serves this
+// model at over 600 tps, and the primary link sends allow_fallbacks: false
+// (see LINKS) so a Baseten failure advances the chain instead of silently
+// rerouting the DeepSeek call to a slower provider.
+export const PRIMARY_PROVIDER_ORDER: readonly string[] = ["baseten"];
 export const PRIMARY_PROVIDER_ONLY: readonly string[] = PRIMARY_PROVIDER_ORDER;
 export const FALLBACK_PROVIDER_ONLY: readonly string[] = [
   "google-vertex/global",
@@ -44,6 +41,7 @@ export type CompletionRequest = {
   providerOrder?: string[];
   providerOnly?: string[];
   providerSort?: string;
+  allowFallbacks?: boolean;
   reasoningEffort: string;
   degraded: boolean;
   maxTokens: number;
@@ -118,6 +116,7 @@ type Link = {
   providerOrder?: string[];
   providerOnly?: string[];
   providerSort?: string;
+  allowFallbacks?: boolean;
 };
 
 const LINKS: Link[] = [
@@ -125,6 +124,7 @@ const LINKS: Link[] = [
     model: PRIMARY_MODEL,
     providerOrder: [...PRIMARY_PROVIDER_ORDER],
     providerOnly: [...PRIMARY_PROVIDER_ORDER],
+    allowFallbacks: false,
   },
   {
     model: FALLBACK_MODEL,
@@ -172,6 +172,7 @@ export async function runStyleChain(deps: {
         providerOrder: link.providerOrder ? [...link.providerOrder] : undefined,
         providerOnly: link.providerOnly ? [...link.providerOnly] : undefined,
         providerSort: degraded ? undefined : link.providerSort,
+        allowFallbacks: link.allowFallbacks,
         reasoningEffort: REASONING_EFFORT,
         degraded,
         maxTokens,
@@ -290,6 +291,7 @@ export async function runGenerationCompletion(deps: {
       providerOrder: link?.providerOrder ? [...link.providerOrder] : undefined,
       providerOnly: link?.providerOnly ? [...link.providerOnly] : undefined,
       providerSort: link?.providerSort,
+      allowFallbacks: link?.allowFallbacks,
       reasoningEffort: REASONING_EFFORT,
       degraded: false,
       maxTokens: deps.maxTokens,
@@ -350,7 +352,9 @@ export function buildOpenRouterCompletionFn(apiKey: string, sessionId: string): 
     // order-array + only + sort routing is built directly here, keeping the
     // helper's defaults in spirit (data_collection deny, zdr true).
     const provider: Record<string, unknown> = {
-      allow_fallbacks: true,
+      // BLO-230: the primary link pins Baseten with allowFallbacks: false;
+      // links that do not set it keep the default of allowing fallbacks.
+      allow_fallbacks: req.allowFallbacks ?? true,
       data_collection: "deny",
       zdr: true,
     };
