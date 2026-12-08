@@ -59,6 +59,37 @@ test("reasoning none on every attempt across full 4-attempt failure", async () =
   assert.equal(requests[3].providerSort, undefined);
 });
 
+test("BLO-230: primary DeepSeek link is pinned to Baseten with fallbacks off", async () => {
+  assert.deepEqual([...PRIMARY_PROVIDER_ORDER], ["baseten"]);
+  const requests: CompletionRequest[] = [];
+  const complete: CompletionFn = async (req) => {
+    requests.push(req);
+    throw errWithStatus(400);
+  };
+  let t = 0;
+  await assert.rejects(() =>
+    runStyleChain({
+      complete,
+      system: "sys",
+      user: "usr",
+      sourceText: "hello world this is a test",
+      now: () => (t += 5),
+    }),
+  );
+  assert.equal(requests.length, 4);
+  // Both primary attempts (full + degraded) carry the hard pin.
+  for (const r of requests.slice(0, 2)) {
+    assert.deepEqual(r.providerOrder, ["baseten"]);
+    assert.deepEqual(r.providerOnly, ["baseten"]);
+    assert.equal(r.allowFallbacks, false);
+  }
+  // The Gemini fallback link is unchanged: no pin, fallbacks untouched.
+  for (const r of requests.slice(2)) {
+    assert.deepEqual(r.providerOnly, ["google-vertex/global", "google-vertex/us", "google-vertex/eu"]);
+    assert.equal(r.allowFallbacks, undefined);
+  }
+});
+
 test("cost estimate primary 1000/1000 approx 0.00075", () => {
   const cost = estimateCostUsd(PRIMARY_MODEL, { promptTokens: 1000, completionTokens: 1000 });
   assert.ok(Math.abs(cost - 0.00075) < 1e-9, `cost ${cost}`);
