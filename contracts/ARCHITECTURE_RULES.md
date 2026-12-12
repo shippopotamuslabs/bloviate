@@ -4,6 +4,8 @@
 
 Non-negotiable architectural rules. Always enforce together with relevant companion contracts.
 
+> **Gospel routing (v2):** the routed paths live here once — Principles: `contracts/gospel/engineering/principles.md`; Architecture: `contracts/gospel/android/architecture.md`; Presentation: `contracts/gospel/android/presentation.md`; Compose: `contracts/gospel/android/compose.md`. Subsection notes below name the topic only; `AGENTS.md` §1 carries the same map.
+
 ---
 
 ## 0. Platform Compliance Anchors
@@ -15,8 +17,7 @@ Non-negotiable architectural rules. Always enforce together with relevant compan
 
 **Clean Architecture Supremacy Rule (ZERO TOLERANCE – HIGHEST PRIORITY)**
 
-The supremacy rule text lives in the Architecture Gospel:
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` §0 — Clean Architecture /
+The supremacy rule text lives in the gospels (topics: Principles + Architecture) — Clean Architecture /
 ports-and-adapters, dependencies pointing inward toward the domain layer,
 the agent MUST NEVER list (no dependency-rule violations; no Android,
 Compose, Hilt, accessibility-framework, or `whisper-android`
@@ -33,8 +34,7 @@ All rules below are non-negotiable implementations of Clean Architecture.
 
 ## Strict Boundaries Expansion
 
-The shared strict-boundaries table lives in the Architecture Gospel:
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` ("Strict Boundaries") — the
+The shared strict-boundaries rules live in the gospels (topics: Architecture + Presentation) — the
 WorkManager progress/policy/resumption rows, navigation callbacks,
 single `StateFlow<UiState>`, per-screen `Scaffold`, `Channel` one-shot
 events, stable Lazy keys, and the no-imports-into-`domain/` row.
@@ -68,16 +68,16 @@ Bloviate layers are **Gradle modules plus packages** (ENC-158/ENC-159 split;
  └─ di/            Hilt wiring (the only place ports meet implementations)
 ```
 
-Outbound ports live in `:core:application`, full stop (Architecture
-Gospel §4): use-case- and service-consumed ports live there. An interface
+Outbound ports live in `:core:application`, full stop
+(canon topic: Architecture): use-case- and
+service-consumed ports live there. An interface
 implemented inside Domain and consumed only by a domain service/evaluator
 is a domain service/policy, not a port. See
 `docs/architecture/application-layer-inventory.md` for the per-file ruling.
 
 ### 1.1 Dependency Direction (Strict)
 
-The dependency-direction principles live in the Architecture Gospel:
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` §1. Bloviate's exact module
+The dependency-direction principles live in the gospels (topics: Principles + Architecture). Bloviate's exact module
 graph — binding verbatim (see `AGENTS.md` §3.1):
 
 ```text
@@ -102,8 +102,7 @@ No reverse dependencies into `domain/` are allowed.
 
 ### 1.2 Forbidden Imports
 
-The forbidden-imports principles live in the Architecture Gospel:
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` §2. Bloviate's concrete
+The forbidden-imports principles live in the gospels (topic: Architecture). Bloviate's concrete
 forbidden-import map:
 
 | Package | Must NOT import |
@@ -119,13 +118,12 @@ Reusable UI code lives with the presentation layer; screens are wired by the app
 
 ## 2. Layer Responsibilities
 
-The general layer-responsibility rules (and the §3.7 domain model policy:
-rich aggregates, honest projections) live in the Architecture Gospel:
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` §3. Bloviate's own layers:
+The general layer-responsibility rules (and the domain model policy:
+rich aggregates, honest projections) live in the gospels (topics: Principles + Architecture). Bloviate's own layers:
 
 - **`domain/` (`:core:domain`)** — Domain models, evaluators/policies, diagnostics, and domain services (never ports). Keep domain APIs free of Android/UI/storage/native implementation types. Owns the `TextPostProcessor` seam and `ProcessingMode` (see `TRANSCRIPTION_RULES.md`); `TranscriptionEngine` is an application port.
 - **`application/` (`:core:application`)** — Use cases, application ports (ports consumed by use cases or services), and port-chaining processors (`StylingTextPostProcessor`, `StyleAwareTextPostProcessor`, `DictionaryAwareTextPostProcessor`). Depends only on `:core:domain`.
-- **`data/` (`:core:data`)** — The infrastructure layer in this repo: `:core:data` is the legacy name for it (canon: `:core:infrastructure`, Architecture Gospel §6; persistence is a package inside infrastructure). Implements persistence (DataStore, files), model downloads (WorkManager), and platform adapters behind application ports — translation only. Android library module; the vendored sherpa-onnx AAR lives in its `libs/`. No Compose UI.
+- **`data/` (`:core:data`)** — The infrastructure layer in this repo: `:core:data` is the legacy name for it (canon: `:core:infrastructure` — topic: Architecture; persistence is a package inside infrastructure). Implements persistence (DataStore, files), model downloads (WorkManager), and platform adapters behind application ports — translation only. Android library module; the vendored sherpa-onnx AAR lives in its `libs/`. No Compose UI.
 - **`service/`** — The two long-lived platform services (accessibility watcher, bubble overlay) and text insertion. Services are thin: they translate platform events into use-case calls and render bubble state.
 - **`presentation/`** — Compose UI and presentation logic (settings, onboarding, model manager). ViewModels map domain → presentation models.
 - **`:app` shell / `di/`** — Application class, navigation wiring, DI composition, app resources, platform entrypoints.
@@ -137,27 +135,24 @@ rich aggregates, honest projections) live in the Architecture Gospel:
 ### 3.1 UI State
 The UI state rules (immutable `data class`, updates via `copy()`, no
 mutable fields, no Android types, one `StateFlow<UiState>` per ViewModel)
-live in the Architecture Gospel: `contracts/gospel/ARCHITECTURE-GOSPEL.md`
-§12.1.
+live in the gospels (topic: Presentation).
 
 ### 3.2 One-Shot Events
 The one-shot event rules (`Channel<Event>(Channel.BUFFERED)` exposed via
 `receiveAsFlow()`, consumed in `LaunchedEffect(Unit)` at the screen level)
-live in the Architecture Gospel: `contracts/gospel/ARCHITECTURE-GOSPEL.md`
-§12.2.
+live in the gospels (topic: Presentation).
 
 ### 3.3 Model Mapping
 The model mapping rules (domain models never passed directly to
 composables; presentation models never embed domain types; no repository
-calls inside composables) live in the Architecture Gospel:
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` §12.3.
+calls inside composables) live in the gospels (topic: Presentation).
 
 ### 3.4 ViewModel Dependencies & Flow Composition
 The ViewModel dependency and Flow composition rules (ViewModels depend on
 use cases only; mappers take no use-case parameters; use cases own
 multi-source `Flow` composition; only transient/presentation state lives
 in the ViewModel; write paths go through use cases) live in the
-Architecture Gospel: `contracts/gospel/ARCHITECTURE-GOSPEL.md` §12.4.
+gospels (topic: Presentation).
 
 **Bloviate local enforcement note:**
 - These rules are now **compiler-backed at the module boundary** (ENC-159): `:core:domain`/`:core:application` cannot import `:app` code, so a use case can never reach a `data/` class and domain can never reach application. Inside the single `:app` module, ViewModel → use-case-only remains agent-enforced (Enclave enforces the twin rule there with a custom Detekt rule set; if Bloviate grows one, this section is its spec). Do not add suppressions to hide layering debt — file a BLO sub-issue instead.
@@ -172,8 +167,8 @@ All implementation work follows `AGENTS.md` §3.7 (Linear team `BLO`, project Bl
 The navigation and Scaffold pattern (each screen owns its own `Scaffold`,
 `TopAppBar`, and `ViewModel`; no global/root `Scaffold`; no
 `DynamicTopBar`; no `paddingValues` threading; route composables wire the
-ViewModel to the screen) lives in the Architecture Gospel:
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` §13.
+ViewModel to the screen) lives in the gospels
+(topic: Presentation).
 
 ## 5. Platform Services Architecture (Bloviate-specific)
 
@@ -242,15 +237,15 @@ fun SettingsScreen(uiState: SettingsUiState, onBack: () -> Unit) {
 
 The accessibility rules (a `contentDescription` and semantic `role` for
 every interactive element, `sp` text units with system font scaling
-respected, TalkBack across all custom components) live in the Architecture
-Gospel: `contracts/gospel/ARCHITECTURE-GOSPEL.md` §14. Bloviate adds one
+respected, TalkBack across all custom components) live in the gospels
+(topics: Presentation + Compose). Bloviate adds one
 local requirement: the non-bubble path must be usable through every
 Bloviate screen (see also `UI_DESIGN_SPEC.md` §5).
 
 ## 8. Preview Requirements
 
-The preview requirements live in the Architecture Gospel:
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` §14 — every composable file
+The preview requirements live in the gospels (topic:
+Presentation) — every composable file
 includes previews for Light + Dark themes, empty state, populated/long
 content, and loading state, and preview composables never reference Hilt
 or real ViewModels (use fake presentation models).

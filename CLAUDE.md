@@ -1,3 +1,3 @@
 # Bloviate — read AGENTS.md
 
-All agent instructions for this repo live in AGENTS.md at the repo root. Read it before writing code. Canon: contracts/gospel/*.md (pinned submodule); local contracts: contracts/*.md. Do not duplicate instructions here.
+All agent instructions for this repo live in AGENTS.md at the repo root. Read it before writing code. Canon: the pinned contracts/gospel/ submodule (v2, routed — start at its AGENTS.md); local contracts: contracts/. Do not duplicate instructions here.

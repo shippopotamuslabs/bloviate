@@ -1,8 +1,9 @@
 # VOICE_RULES.md
-**Bloviate – Voice & Copy Contract v1.1**
+**Bloviate – Voice & Copy Contract v1.2**
 
 > The canonical **Shippopotamus Wumbo Gospel** now lives in the gospels
-> submodule: `contracts/gospel/WUMBO-GOSPEL.md`. Read it *before*
+> submodule: `contracts/gospel/design/voice.md` (the v2 routed home of
+> the voice canon; GLO-58, 2026-12-11). Read it *before*
 > writing or editing any user-facing copy. This file is a pointer, not
 > a copy (GLO-13, 2026-10-25).
 >
@@ -28,4 +29,6 @@ store copy (`RELEASE.md` routes its copy rules here).
 Bloviate's personas get a pass on output and output only. A persona is
 a character; its output is character work. Bloviate's own screens get
 no pass: a settings label in Bloviate talks the same way a settings
-label in Stratum talks.
+label in Stratum talks. The persona exemption is registered in the v2
+exception format (rule / scope / reason / owner) in `AGENTS.md` §1,
+"Local exceptions to canon."
