@@ -19,18 +19,32 @@ this repo).
 
 Every task maps to one or more binding contracts in `/contracts/`. Read the relevant contract(s) before generating code or proposing architecture.
 
+The shared canon lives in the pinned gospels submodule (`contracts/gospel/`, on the v2 tag since GLO-58). Read `contracts/gospel/AGENTS.md` at the pin and combine its applicable routes with the local contracts below — local contracts supply product requirements, exceptions, and verification commands. Never embed shared gospel text in a local contract; point at the routed file that owns the rule.
+
 | Task type | Contract to read |
 |-----------|-----------------|
-| Architecture, dependency direction, layers, presentation contract, navigation/Scaffold, accessibility/previews | `contracts/gospel/ARCHITECTURE-GOSPEL.md`; Bloviate module graph, platform services, IME: `contracts/ARCHITECTURE_RULES.md` |
-| Kotlin/Compose style, naming, stability, coroutines | `contracts/gospel/CODE-STYLE-GOSPEL.md`; Bloviate examples, Detekt/validation gates: `contracts/CODE_STYLE_RULES.md` |
+| Architecture, dependency direction, layers, presentation contract, navigation/Scaffold, accessibility/previews | `contracts/gospel/engineering/principles.md` + `contracts/gospel/android/architecture.md` + `contracts/gospel/android/presentation.md`; Bloviate module graph, platform services, IME: `contracts/ARCHITECTURE_RULES.md` |
+| Kotlin/Compose style, naming, stability, coroutines | `contracts/gospel/kotlin.md` + `contracts/gospel/android/compose.md`; Bloviate examples, Detekt/validation gates: `contracts/CODE_STYLE_RULES.md` |
 | Persistence (DataStore, model files, dictionary, history), persisted-format versioning, threading | `DATA_LAYER_RULES.md` |
 | Speech transcription: engine lifecycle, warm context, model integrity, thermal/memory pressure, text cleanup pipeline, processing modes | `TRANSCRIPTION_RULES.md` |
-| Color, spacing, shapes, typography, components, buttons, glass bars | `contracts/gospel/PALETTE.md` + `contracts/gospel/COMPOSE-GOSPEL.md` + `contracts/gospel/BUTTON-SHAPE-GOSPEL.md` + `contracts/gospel/GLASS-BARS-GOSPEL.md`; Bloviate dark-only theme, screens, bubble: `contracts/UI_DESIGN_SPEC.md` |
-| Testing pyramid, fakes/mocks, stack | `contracts/gospel/TESTING-GOSPEL.md`; Bloviate worked examples and gates: `contracts/UNIT_TESTING.md` |
-| **Adding or editing any user-facing copy** — labels, setting descriptions, buttons, empty states, errors, notifications, onboarding, paywall copy, dialog text | `contracts/gospel/WUMBO-GOSPEL.md` (the gospels submodule) — read it *before* writing the copy, not as a cleanup pass after |
+| Color, spacing, shapes, typography, components, buttons, glass bars | `contracts/gospel/design/colors.md` + `contracts/gospel/design/identity.md` + `contracts/gospel/android/compose.md` + `contracts/gospel/android/glass.md`; Bloviate dark-only theme, screens, bubble: `contracts/UI_DESIGN_SPEC.md` |
+| Testing pyramid, fakes/mocks, stack | `contracts/gospel/engineering/testing.md` + `contracts/gospel/android/testing.md`; Bloviate worked examples and gates: `contracts/UNIT_TESTING.md` |
+| **Adding or editing any user-facing copy** — labels, setting descriptions, buttons, empty states, errors, notifications, onboarding, paywall copy, dialog text | `contracts/gospel/design/voice.md` (the gospels submodule) — read it *before* writing the copy, not as a cleanup pass after |
 | Versioning, release prep, Play release notes, Play internal-track upload, the deploy workflow, release tags | `RELEASE.md` — read it *before* any release work; the derived `versionCode` rules and the release-prep PR gate in there bind every release |
 
-The copy row binds app chrome only. Persona style definitions and their output are **exempt by design** (persona output is character work; see `contracts/gospel/WUMBO-GOSPEL.md`), so persona tasks do not route through the voice contract — but the screens around the personas do.
+The copy row binds app chrome only. Persona style definitions and their output are **exempt by design** (persona output is character work; see `contracts/gospel/design/voice.md`), so persona tasks do not route through the voice contract — but the screens around the personas do.
+
+### Local exceptions to canon
+
+Recorded in the v2 format (rule / scope / reason / owner). Anything not listed here follows canon as routed above.
+
+| Rule | Scope | Reason | Owner |
+|------|-------|--------|-------|
+| Voice canon (`design/voice.md`) binds every user-facing word | Persona style definitions and persona **output** are exempt; app chrome (labels, settings, errors, onboarding, paywall, release/store copy) is fully bound | Persona output is character work by design; the app's own words are not | Sean (Wumbo canon declaration, 2026-10-23) |
+| Semantic colors ship dark + light schemes (`design/colors.md`); glass composites are defined per mode (`android/glass.md`) | Bloviate is **dark-only**: no light scheme exists, so the light palette and light glass composites do not apply | User-directed dark-only dashboard design | Sean (ENC-75) |
+| Infrastructure module is named `:core:infrastructure` (`android/architecture.md`) | This repo's infrastructure module is `:core:data`, the legacy name; file and package names stay until a restructure phase | Pre-canon module name; a rename buys no behavior | Sean (ENC-169) |
+| Version-catalog pins align across Shippopotamus apps | Bloviate pins material3 **1.5.0-beta01** (Compose BOM 2026.09.00), diverging from Enclave's catalog | The M3 Expressive API is internal in stable 1.4.0; the milestone pin is the only public route to it | Sean (ENC-90) |
+| Bars and sheets are Haze glass surfaces (`android/glass.md`) | The floating **bubble overlay** is not a Haze surface; in-app bars and sheets are | The overlay renders over other apps through `WindowManager`, outside the app's Haze tree | Sean (BLO-2 adoption) |
 
 When a task spans multiple domains, read all relevant contracts.
 
@@ -49,7 +63,7 @@ the `:core` library modules below, packages mapping to modules one-to-one.
 
 - `core/domain/`: `:core:domain` — domain models, evaluators, domain services/policies (never ports), diagnostics. Pure Kotlin/JVM, framework-free, depends on nothing (ENC-159).
 - `core/application/`: `:core:application` — use cases, application ports, port-chaining processors. Pure Kotlin/JVM, depends on `:core:domain` only (ENC-159).
-- `core/data/`: `:core:data` — implementations of application ports (persistence, downloads, platform adapters, transcription engines). Android library, depends on `:core:domain` + `:core:application` (ENC-169). Legacy name for the infrastructure layer (canon: `:core:infrastructure` — see `contracts/gospel/ARCHITECTURE-GOSPEL.md` §6).
+- `core/data/`: `:core:data` — implementations of application ports (persistence, downloads, platform adapters, transcription engines). Android library, depends on `:core:domain` + `:core:application` (ENC-169). Legacy name for the infrastructure layer (canon: `:core:infrastructure` — see `contracts/gospel/android/architecture.md`; registered as a local exception in §1).
 - `app/`: the application — shell, DI wiring, launcher activity, app resources.
   Packages under `com.shippopotamus.bloviate`:
   - `presentation/` — Compose UI, ViewModels, presentation models.
@@ -69,7 +83,7 @@ Compose / Hilt, CMake/Android NDK via the `whisper-android` library only.
 
 ### 3.1 Clean Architecture — Zero Tolerance
 
-Canon: `contracts/gospel/ARCHITECTURE-GOSPEL.md` §0, §1, §4, §12, §13. Bloviate binding graph: `contracts/ARCHITECTURE_RULES.md` §1 (verbatim). Violation response: `"Contract violation detected in [file]. Request explicit 'Contract Waiver' from user."` Then stop.
+Canon: `contracts/gospel/engineering/principles.md`; `contracts/gospel/android/architecture.md`; `contracts/gospel/android/presentation.md`. Bloviate binding graph: `contracts/ARCHITECTURE_RULES.md` §1 (verbatim). Violation response: `"Contract violation detected in [file]. Request explicit 'Contract Waiver' from user."` Then stop.
 
 ### 3.2 Android Code — AndroJack Level 3 Protocol
 
@@ -90,7 +104,7 @@ For every Kotlin, XML, or Gradle code block generated:
 
 ### 3.3 Test Coverage — Mandatory
 
-Canon: `contracts/gospel/TESTING-GOSPEL.md` §6 and `contracts/gospel/CODE-STYLE-GOSPEL.md` §8.1. Local: fakes live in the module `src/test` source set (no `:core:testing` yet); see `contracts/UNIT_TESTING.md` §§2, 5.
+Canon: `contracts/gospel/android/testing.md` and `contracts/gospel/engineering/testing.md`. Local: fakes live in the module `src/test` source set (no `:core:testing` yet); see `contracts/UNIT_TESTING.md` §§2, 5.
 
 ### 3.4 Schema Lock
 

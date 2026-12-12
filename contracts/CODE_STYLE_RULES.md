@@ -5,9 +5,12 @@
 Kotlin and Compose idioms, naming, formatting, and stability rules.
 
 > **GLO-13 (2026-10-25):** the shared code style rules now live in the
-> gospels submodule: `contracts/gospel/CODE-STYLE-GOSPEL.md`. This
-> contract keeps Bloviate's example tables, local rule variants, and
-> enforcement lines; the gospel carries the shared rule text.
+> gospels submodule. This contract keeps Bloviate's example tables,
+> local rule variants, and enforcement lines; the gospel carries the
+> shared rule text. **GLO-58 (2026-12-11):** the gospels are on v2 —
+> the style canon is routed, chiefly `contracts/gospel/kotlin.md`,
+> with Compose mechanics in `contracts/gospel/android/compose.md` and
+> presentation rules in `contracts/gospel/android/presentation.md`.
 
 ---
 
@@ -18,20 +21,20 @@ state, method references over new lambdas, `stateIn` with
 `WhileSubscribed(5_000)`, `collectAsStateWithLifecycle()`,
 `derivedStateOf`, slot APIs, business state in the ViewModel,
 `CompositionLocal` discipline, comment-the-why, `state.update { }`) lives
-in the Code Style Gospel: `contracts/gospel/CODE-STYLE-GOSPEL.md`
-("Strict Boundaries").
+in the gospels: `contracts/gospel/kotlin.md` and
+`contracts/gospel/android/compose.md`.
 
 ## 1. Kotlin Conventions
 
 The Kotlin conventions (Kotlin 2.x / K2, explicit return types on public
 API, `val` over `var`, immutable collections, `when` over long if-else
 chains, no `!!`, extension functions in focused files, named arguments)
-live in the Code Style Gospel: `contracts/gospel/CODE-STYLE-GOSPEL.md` §1.
+live in the gospels: `contracts/gospel/kotlin.md`.
 
 ## 2. Naming
 
-The naming conventions live in the Code Style Gospel:
-`contracts/gospel/CODE-STYLE-GOSPEL.md` §2. Bloviate's examples:
+The naming conventions live in the gospels:
+`contracts/gospel/kotlin.md`. Bloviate's examples:
 
 | Element | Convention | Example |
 |---------|-----------|---------|
@@ -48,14 +51,15 @@ The naming conventions live in the Code Style Gospel:
 ## 3. File Organization
 
 The file organization rules (one public top-level composable per file;
-helper and preview composables below it as `private`) live in the Code
-Style Gospel: `contracts/gospel/CODE-STYLE-GOSPEL.md` §3.
+helper and preview composables below it as `private`) live in the
+gospels: `contracts/gospel/kotlin.md` and
+`contracts/gospel/android/compose.md`.
 
 ## 4. Compose-Specific Rules
 
 Shared stability, modifier, state-hoisting, lambda, rigor, and
-composition rules: `contracts/gospel/CODE-STYLE-GOSPEL.md` §4 (§§4.1–4.4
-and §4.6 live there only). Bloviate's §4.5 below is kept in full — its
+composition rules: `contracts/gospel/android/compose.md` and
+`contracts/gospel/android/presentation.md`. Bloviate's §4.5 below is kept in full — its
 Performance Deferral rule is written for Bloviate's audio-frame and
 download state and outranks the gospel's generic wording where they
 differ.
@@ -69,7 +73,7 @@ differ.
 The coroutines and Flow rules (`viewModelScope`, injected scope-owned
 scopes for services, `collectAsStateWithLifecycle()`, `LaunchedEffect`
 one-shot collection, no `GlobalScope`, no `runBlocking` in production)
-live in the Code Style Gospel: `contracts/gospel/CODE-STYLE-GOSPEL.md` §5.
+live in the gospels: `contracts/gospel/kotlin.md`.
 
 **Bloviate local rule:** native/transcription calls are serialized (see
 `TRANSCRIPTION_RULES.md`); never call the engine concurrently.
@@ -79,12 +83,12 @@ live in the Code Style Gospel: `contracts/gospel/CODE-STYLE-GOSPEL.md` §5.
 The KDoc and comment rules (KDoc on public classes and non-obvious public
 functions only; inline comments for the "why"; no `TODO` comments in
 merged code — use the issue tracker; file-level comments only for
-contracts or architectural rationale) live in the Code Style Gospel:
-`contracts/gospel/CODE-STYLE-GOSPEL.md` §6.
+contracts or architectural rationale) live in the gospels:
+`contracts/gospel/kotlin.md`.
 
 ## 7. Formatting
 
-Shared formatting rules: `contracts/gospel/CODE-STYLE-GOSPEL.md` §7.
+Shared formatting rules: `contracts/gospel/kotlin.md`.
 Bloviate's version below adds the local Detekt line-length allowance.
 
 - 4-space indent (Kotlin standard).
@@ -105,7 +109,7 @@ Bloviate's version below adds the local Detekt line-length allowance.
 
 ### 8.1 Test Coverage Discipline (Agent Mandate)
 
-Canon: `contracts/gospel/CODE-STYLE-GOSPEL.md` §8.1 (also `contracts/gospel/TESTING-GOSPEL.md` §6.5).
+Canon: `contracts/gospel/android/testing.md` (also `contracts/gospel/engineering/testing.md`).
 
 ---
 
@@ -118,7 +122,7 @@ Canon: `contracts/gospel/CODE-STYLE-GOSPEL.md` §8.1 (also `contracts/gospel/TES
 ## 10. 2026 Exception & Notification Discipline
 
 ### 10.1 Worker Exception Handling
-Canon: `contracts/gospel/CODE-STYLE-GOSPEL.md` §9. Bloviate's table:
+Canon: `contracts/gospel/engineering/failures.md`. Bloviate's table:
 
 | Always | Never |
 |--------|-------|

@@ -97,6 +97,17 @@
 > (separate elements, instant swap, no morph, one-shot placement)
 > stands, with drag as the stated exception in §3.
 
+> **v1.9 amendment (2026-12-11, GLO-58, under the user's explicit
+> direction — his authorization for this edit):** the gospels submodule
+> moved to v2: the canon is no longer carried in monolithic
+> `*-GOSPEL.md` files but routed by task (`design/colors.md`,
+> `design/identity.md`, `android/compose.md`, `android/glass.md`).
+> Every live pointer in this contract now names the routed file that
+> owns the rule. No design rule changed, and the §1/§6 local adoption
+> notes are unchanged. The v1.2–v1.6 amendment notes above are the
+> historical record of the embedding era (the embeddings themselves
+> were removed by GLO-13) and stand as written.
+
 UI contract for Bloviate's two surfaces: the in-app screens (onboarding, settings, model manager) and the floating bubble. Always enforce together with `ARCHITECTURE_RULES.md` (which defines the structural Scaffold/navigation patterns and the overlay service rules).
 
 ---
@@ -116,16 +127,17 @@ UI contract for Bloviate's two surfaces: the in-app screens (onboarding, setting
 ## 1. Design Language & Theme
 
 - Material 3; **one fixed dark color scheme for the whole app** — dark-only (v1.1 amendment, ENC-75): no light scheme, no dynamic color, screens never branch on theme internals. Hex values live only in the theme definition.
-- Spacing, shapes, typography, elevation, component defaults, and motion follow the **Compose Gospel** (§6; the gospel text lives in `contracts/gospel/COMPOSE-GOSPEL.md` since GLO-13): the `BloviateSpacing` object is the only spacing source in screens and shared components, and the theme carries the gospel type and shape scales. The M3 Expressive motion scheme is **adopted** (ENC-90): the catalog pins material3 1.5.0-beta01, the newest milestone with the Expressive API public, and the theme runs `MotionScheme.expressive()` (see the adoption notes in §6.2 and §6.7).
+- Spacing, shapes, typography, elevation, component defaults, and motion follow the **Compose Gospel** (§6; the gospel text lives in `contracts/gospel/android/compose.md` and `contracts/gospel/design/identity.md` since GLO-13; routed paths per GLO-58): the `BloviateSpacing` object is the only spacing source in screens and shared components, and the theme carries the gospel type and shape scales. The M3 Expressive motion scheme is **adopted** (ENC-90): the catalog pins material3 1.5.0-beta01, the newest milestone with the Expressive API public, and the theme runs `MotionScheme.expressive()` (see the adoption notes in §6.2 and §6.7).
 - The bubble overlay wears the same fixed scheme (v1.2, ENC-85): it renders over other apps but no longer follows the system theme — one canonical palette for screens and overlay alike.
 
 ### Canonical palette — the Shippopotamus Palette Gospel (v1.2, ENC-85)
 
 The palette gospel text lives in the gospels submodule:
-`contracts/gospel/PALETTE.md` — the token table, the rationale (no pure
-black/white, elevation by lightness steps, desaturated accents, WCAG AA
-secondary text), and the on-accent foreground / container-tint
-computations. It is no longer embedded here (GLO-13). The §1 bullets
+`contracts/gospel/design/colors.md` — the semantic color table, the
+rationale (no pure black/white, elevation by lightness steps,
+desaturated accents, WCAG AA secondary text), and the on-accent
+foreground / container-tint computations. It is no longer embedded
+here (GLO-13; routed path per GLO-58). The §1 bullets
 above carry Bloviate's local theme decisions (dark-only; the bubble
 overlay wears the same fixed scheme); hex values live only in the theme
 definition and the gospel.
@@ -183,17 +195,17 @@ Preview composables must NOT reference Hilt or real ViewModels. Use fake present
 
 ## 6. The Compose Gospel — Canonical UI System (v1.3, ENC-86)
 
-Declared canonical for Bloviate / Stratum / Enclave by the user, 2026-10-19 (Material 3 + M3 Expressive, Android 16 QPR1). The gospel text now lives in the gospels submodule — `contracts/gospel/COMPOSE-GOSPEL.md`, with §6.8 and §6.9 pointing at their own gospels — and is no longer embedded here (GLO-13, 2026-10-25). Together with §1's palette gospel, it is the complete design law for this repo. Where the gospel's generic component list mentions a component Bloviate does not use, the spec still stands as the default when that component is introduced. This section keeps the §6 numbering: each subsection points at the gospel and carries Bloviate's local adoption notes under it.
+Declared canonical for Bloviate / Stratum / Enclave by the user, 2026-10-19 (Material 3 + M3 Expressive, Android 16 QPR1). The gospel text now lives in the gospels submodule — `contracts/gospel/android/compose.md`, with foundations in `contracts/gospel/design/identity.md`, §6.8 pointing at the button-shape rules and §6.9 at the glass rules — and is no longer embedded here (GLO-13, 2026-10-25; routed paths per GLO-58). Together with §1's palette gospel, it is the complete design law for this repo. Where the gospel's generic component list mentions a component Bloviate does not use, the spec still stands as the default when that component is introduced. This section keeps the §6 numbering: each subsection points at the gospel and carries Bloviate's local adoption notes under it.
 
 ### 6.1 Spacing & layout
 
-The spacing canon (4dp base unit, 8dp major grid, screen margins, content max-width, the 8 / 16 / 24 / 32 / 48 / 64 vertical rhythm — never 5, 7, 10, 15) lives in `contracts/gospel/COMPOSE-GOSPEL.md` ("Spacing & layout").
+The spacing canon (4dp base unit, 8dp major grid, screen margins, content max-width, the 8 / 16 / 24 / 32 / 48 / 64 vertical rhythm — never 5, 7, 10, 15) lives in `contracts/gospel/android/compose.md` (the spacing tokens).
 
 **Bloviate local rule:** the `BloviateSpacing` object (s4, s8, s12, s16, s24, s32, s48, s64) is the ONLY spacing source in app screens and shared dashboard components. Raw `dp` literals for padding/gaps/margins in presentation code are contract violations. Non-spacing geometry (icon glyph sizes, border/stroke widths, the overlay's waveform measurements) is component-local geometry, not spacing, and is exempt — it is documented where it lives.
 
 ### 6.2 Shapes
 
-The shape scale (extraSmall 4dp, small 8dp, medium 12dp, large 16dp, extraLarge 28dp, full pill), the nested-radius rule (child radius = parent radius − padding), and the expressive shape vocabulary live in `contracts/gospel/COMPOSE-GOSPEL.md` ("Shapes").
+The shape scale (extraSmall 4dp, small 8dp, medium 12dp, large 16dp, extraLarge 28dp, full pill), the nested-radius rule (child radius = parent radius − padding), and the expressive shape vocabulary live in `contracts/gospel/android/compose.md` and `contracts/gospel/design/identity.md`.
 
 **Bloviate local notes:**
 - Buttons morph pill → 12dp + scale 0.96 on press with high-stiffness springs (pressed shape per the Button Shape Gospel, §6.8).
@@ -201,7 +213,7 @@ The shape scale (extraSmall 4dp, small 8dp, medium 12dp, large 16dp, extraLarge 
 
 ### 6.3 Typography
 
-The full M3 type scale (sizes, line heights, weights) lives in `contracts/gospel/COMPOSE-GOSPEL.md` ("Typography"). The dark-mode astigmatism rule stands: **never weight 300 (Light) on dark** — body is 400–500, emphasis 600.
+The full M3 type scale (sizes, line heights, weights) lives in `contracts/gospel/android/compose.md` ("Type and buttons"). The dark-mode astigmatism rule stands: **never weight 300 (Light) on dark** — body is 400–500, emphasis 600.
 
 **Bloviate local notes:**
 - Font: Shipopotamus Sans; fallback Roboto Flex / Google Sans Flex variable. *Adoption note (ENC-86): no Shipopotamus Sans asset exists yet, so the theme leaves the family unset — the platform default sans carries the gospel scale; the brand font lands in the theme definition only, when it ships.*
@@ -209,20 +221,20 @@ The full M3 type scale (sizes, line heights, weights) lives in `contracts/gospel
 
 ### 6.4 Elevation (dark)
 
-Do NOT use drop shadows in dark. The tonal elevation ladder (surface + tint at 0/1/3/6dp, mapped to the §1 palette ladder) lives in `contracts/gospel/COMPOSE-GOSPEL.md` ("Elevation (dark)"). Use `surfaceContainer` / `surfaceContainerHigh` / `surfaceContainerHighest` tokens; `surfaceTint` = accent.
+Do NOT use drop shadows in dark. The tonal elevation ladder (surface + tint at 0/1/3/6dp, mapped to the §1 palette ladder) lives in `contracts/gospel/design/identity.md` and `contracts/gospel/android/compose.md`. Use `surfaceContainer` / `surfaceContainerHigh` / `surfaceContainerHighest` tokens; `surfaceTint` = accent.
 
 **Bloviate local note:** the bubble overlay's `Surface` elevation is window treatment over other apps, governed by §3, not by the gospel's elevation table.
 
 ### 6.5 Component specs (the defaults)
 
-The component defaults — buttons, FAB, text fields, cards, chips, switch/toggle, checkbox/radio, slider, bottom sheet/dialog, navigation, list items — live in `contracts/gospel/COMPOSE-GOSPEL.md` ("Component specs (defaults)"). Button shape language is governed by §6.8; bars and sheets by §6.9 where they disagree with the component specs.
+The component defaults — buttons, FAB, text fields, cards, chips, switch/toggle, checkbox/radio, slider, bottom sheet/dialog, navigation, list items — live in `contracts/gospel/android/compose.md` ("Component defaults"). Button shape language is governed by §6.8; bars and sheets by §6.9 where they disagree with the component specs.
 
 **Bloviate local notes:**
 - **Switch colors (ENC-88):** Colors are **theme-owned** (`bloviateSwitchColors()`, ENC-88) — stock M3 switch colors on this scheme are banned: they paired an outline-colored thumb with a surfaceVariant track at 1.17:1 and the OFF knob vanished. The gospel pairings: OFF = text-primary thumb (11.7:1 on the track) on the border-default track, rimmed text-tertiary (≥5:1 against both the card surface and bg-base); ON = accent track with the bg-base thumb (5.66:1, the §1 on-accent decision).
 
 ### 6.6 Accessibility & motion (non-negotiable)
 
-The accessibility and motion canon (48×48dp minimum touch target for every interactive element via `minimumInteractiveComponentSize()`, the readable text floor, the M3 Expressive spring motion scheme, haptics) lives in `contracts/gospel/COMPOSE-GOSPEL.md` ("Accessibility & motion"). §5 of this contract carries the repo-level accessibility rules alongside it.
+The accessibility and motion canon (48×48dp minimum touch target for every interactive element via `minimumInteractiveComponentSize()`, the readable text floor, the M3 Expressive spring motion scheme, haptics) lives in `contracts/gospel/android/compose.md` ("Accessibility & motion (non-negotiable)"). §5 of this contract carries the repo-level accessibility rules alongside it.
 
 **Bloviate local notes:**
 - Motion stays functional only (the Strict Boundaries table bans decorative/cinematic motion): Expressive springs serve press feedback and state transitions, not decoration.
@@ -236,12 +248,12 @@ The accessibility and motion canon (48×48dp minimum touch target for every inte
 
 ### 6.8 Button Shape Gospel — Canonical (v1.5, 2026-10-20)
 
-Declared canonical by the user, 2026-10-20, for Bloviate / Stratum / Enclave and all future Shippopotamus apps. The gospel text lives in the gospels submodule: `contracts/gospel/BUTTON-SHAPE-GOSPEL.md` — the FULL PILL default (`CircleShape`), the allowed SQUARE variant (12dp medium / 16dp large), the one-shape-language-per-screen rule, and the shared 12dp pressed shape with its Compose implementation. It is no longer embedded here (GLO-13). This section governs button shape specifically and supersedes §6.2/§6.5 wherever they disagree on button shape or button press morph.
+Declared canonical by the user, 2026-10-20, for Bloviate / Stratum / Enclave and all future Shippopotamus apps. The gospel text lives in the gospels submodule: `contracts/gospel/design/identity.md` (the shape language) and `contracts/gospel/android/compose.md` ("Type and buttons") — the FULL PILL default (`CircleShape`), the allowed SQUARE variant (12dp medium / 16dp large), the one-shape-language-per-screen rule, and the shared 12dp pressed shape with its Compose implementation. It is no longer embedded here (GLO-13; routed paths per GLO-58). This section governs button shape specifically and supersedes §6.2/§6.5 wherever they disagree on button shape or button press morph.
 
 *Adoption note for this repo:* Bloviate's stock buttons already inherit the pill default from the theme (`BloviateShapes.Pill = CircleShape`, §6.7), so the default needs no code change. The gospel tokens name the contract-level shapes; wiring them as named theme tokens, and any square-variant use, is implementation work under a future ticket — this amendment changes the contract, not shipped screens.
 
 ### 6.9 Glass Bars Gospel — Top + Bottom + Haze (v1.6, 2026-10-20)
 
-Declared canonical by the user, 2026-10-20, for Bloviate / Stratum / Enclave and all future Shippopotamus apps. Uses **Haze 2.0** (Chris Banes); Android 15+ edge-to-edge enforced. The gospel text lives in the gospels submodule: `contracts/gospel/GLASS-BARS-GOSPEL.md` — the Haze 2.0.1 dependency pins, the edge-to-edge foundation, the reusable Haze styles, and the top bar / bottom bar / sheet specs (the bottom navigation bar is always glass, never solid). It is no longer embedded here (GLO-13). This section governs bars, sheets, and overlay glass, and supersedes §6.5 wherever they disagree on those surfaces.
+Declared canonical by the user, 2026-10-20, for Bloviate / Stratum / Enclave and all future Shippopotamus apps. Uses **Haze 2.0** (Chris Banes); Android 15+ edge-to-edge enforced. The gospel text lives in the gospels submodule: `contracts/gospel/android/glass.md` — the edge-to-edge foundation, the reusable Haze styles, and the top bar / bottom bar / sheet specs (the bottom navigation bar is always glass, never solid). It is no longer embedded here (GLO-13; routed path per GLO-58). The bubble overlay is not a Haze surface (registered exception, `AGENTS.md` §1). This section governs bars, sheets, and overlay glass, and supersedes §6.5 wherever they disagree on those surfaces.
 
 *Adoption note for this repo:* adopted (BLO-2) — the Haze 2.0.1 dependency is in `app/build.gradle.kts` and the glass bars are implemented in `GlassBars.kt` / `BloviateTheme.kt`. Bloviate's in-app screens are dashboard-form utility UI (§1/§2); the bubble overlay is not a Haze surface. The top-bar title consumes `MaterialTheme.typography.titleLarge` (theme-owned, §6.3 SemiBold); the user's pasted spec line saying "Medium" is superseded by the theme scale.

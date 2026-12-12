@@ -15,7 +15,7 @@ Scope facts, checked 2026-10-25 (BLO-173):
 - Nothing had been uploaded to Play when this contract landed, so no
   versionCodes were consumed before the derived scheme below.
 
-Copy in release notes follows `contracts/gospel/WUMBO-GOSPEL.md` via
+Copy in release notes follows `contracts/gospel/design/voice.md` via
 `contracts/VOICE_RULES.md` (pointer stub). Read it before
 drafting notes, the same as any other user-facing copy.
 
@@ -125,7 +125,7 @@ Where the facts come from:
   number, or a behavior the PRs do not support.
 - Nothing gets invented to fill space. A two-line whatsnew that covers
   the range beats a full 500 characters with padding in it.
-- Voice: `contracts/gospel/WUMBO-GOSPEL.md` via `contracts/VOICE_RULES.md`
+- Voice: `contracts/gospel/design/voice.md` via `contracts/VOICE_RULES.md`
   (pointer stub) binds store copy. State what the
   thing does. Short lines, real specifics, no hype words, no pivots.
 - Check the cap before opening the prep PR:
