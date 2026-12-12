@@ -10,6 +10,8 @@ This contract defines the mandatory standards for unit testing in the Bloviate p
 > the gospels are on v2 — the testing canon is routed to
 > `contracts/gospel/engineering/testing.md` (behavioral evidence) and
 > `contracts/gospel/android/testing.md` (Android evidence).
+> Subsection notes below say (topic: Testing) and name which of the
+> two files carries the point.
 
 ---
 
@@ -19,15 +21,15 @@ The core principles table — ALWAYS prefer fakes, JUnit 5, state-based
 assertions, Turbine, `MainDispatcherExtension`; NEVER mock Android
 classes, mock owned ports, `verify()` ViewModels, use JUnit 4 in new
 tests, mock implementation details, or await fire-and-forget IO with
-`delay()` — lives in the gospels:
-`contracts/gospel/android/testing.md`.
+`delay()` — lives in the gospels
+(topic: Testing — the Android evidence file).
 
 ## 2. Technical Stack
 
 The shared stack (JUnit 5, hand-written fakes, MockK only at third-party
 boundaries with `@Suppress` + justification, Turbine, Robolectric,
-`StandardTestDispatcher` with `runTest`) lives in the gospels:
-`contracts/gospel/android/testing.md`.
+`StandardTestDispatcher` with `runTest`) lives in the gospels
+(topic: Testing — the Android evidence file).
 
 **Bloviate local stack notes:**
 - **Fakes placement:** shared hand-written fakes (`Fake<Port>` per
@@ -43,9 +45,8 @@ boundaries with `@Suppress` + justification, Turbine, Robolectric,
 
 ## 3. Pattern Examples
 
-The pattern rationale lives in the gospels:
-`contracts/gospel/engineering/testing.md` and
-`contracts/gospel/android/testing.md`. Bloviate's worked examples
+The pattern rationale lives in the gospels (topic: Testing).
+Bloviate's worked examples
 below are local and binding.
 
 ### 3.1 ViewModel Testing (JUnit 5 + Turbine + Fakes)
@@ -157,16 +158,15 @@ When this repo vendors local copies under `golden-test-examples/`, prefer the lo
 
 ## 5. Implementation Mandate
 
-The shared mandate and its self-check live in the gospels:
-`contracts/gospel/engineering/testing.md` and
-`contracts/gospel/android/testing.md`.
+The shared mandate and its self-check live in the gospels
+(topic: Testing).
 Bloviate's text below adds the repo's own test-task commands and the
 §5.2 gates.
 
 Any agent creating new features **MUST** include a matching unit test file in the `src/test` directory of the modified module, following these standards. Run the narrowest affected test task during iteration (for example, `./gradlew :app:testDebugUnitTest --tests "*DictationViewModelTest*"`), then broaden to `./gradlew testDebugUnitTest` for merge-sized or cross-module changes.
 
 ### 5.1 Self-check (anti reward-hacking)
-Canon: `contracts/gospel/engineering/testing.md`.
+Canon topic: Testing (the behavioral-evidence file).
 
 ### 5.2 Detekt & Linear gates
 `./gradlew detekt` must pass at `maxIssues: 0`. The no-MockK / no-`verify` rules above are agent-enforced in this repo (Enclave machine-enforces its twins with a custom Detekt rule set Bloviate does not have yet). Work follows `AGENTS.md` §3.7: one PR per Linear sub-issue with `Fixes BLO-xx` in the PR description.

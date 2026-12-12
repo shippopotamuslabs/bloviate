@@ -36,15 +36,15 @@ The copy row binds app chrome only. Persona style definitions and their output a
 
 ### Local exceptions to canon
 
-Recorded in the v2 format (rule / scope / reason / owner). Anything not listed here follows canon as routed above.
+Recorded in the v2 format (rule / scope / reason / owner). Each row's scope is stated in the owning contract section it names — this register records the decision and its reason, not a second copy of the rule. Anything not listed here follows canon as routed above.
 
 | Rule | Scope | Reason | Owner |
 |------|-------|--------|-------|
-| Voice canon (`design/voice.md`) binds every user-facing word | Persona style definitions and persona **output** are exempt; app chrome (labels, settings, errors, onboarding, paywall, release/store copy) is fully bound | Persona output is character work by design; the app's own words are not | Sean (Wumbo canon declaration, 2026-10-23) |
-| Semantic colors ship dark + light schemes (`design/colors.md`); glass composites are defined per mode (`android/glass.md`) | Bloviate is **dark-only**: no light scheme exists, so the light palette and light glass composites do not apply | User-directed dark-only dashboard design | Sean (ENC-75) |
-| Infrastructure module is named `:core:infrastructure` (`android/architecture.md`) | This repo's infrastructure module is `:core:data`, the legacy name; file and package names stay until a restructure phase | Pre-canon module name; a rename buys no behavior | Sean (ENC-169) |
-| Version-catalog pins align across Shippopotamus apps | Bloviate pins material3 **1.5.0-beta01** (Compose BOM 2026.09.00), diverging from Enclave's catalog | The M3 Expressive API is internal in stable 1.4.0; the milestone pin is the only public route to it | Sean (ENC-90) |
-| Bars and sheets are Haze glass surfaces (`android/glass.md`) | The floating **bubble overlay** is not a Haze surface; in-app bars and sheets are | The overlay renders over other apps through `WindowManager`, outside the app's Haze tree | Sean (BLO-2 adoption) |
+| Voice canon (`design/voice.md`) binds every user-facing word | Stated in `contracts/VOICE_RULES.md` (Scope) | Persona output is character work by design; the app's own words are not | Sean (Wumbo canon declaration, 2026-10-23) |
+| Semantic colors ship dark + light schemes (`design/colors.md`); glass composites are defined per mode (`android/glass.md`) | Stated in `contracts/UI_DESIGN_SPEC.md` §1 (dark-only) | User-directed dark-only dashboard design | Sean (ENC-75) |
+| Infrastructure module is named `:core:infrastructure` (`android/architecture.md`) | Stated in `contracts/DATA_LAYER_RULES.md` (header note) and the §2 module map below | Pre-canon module name; a rename buys no behavior | Sean (ENC-169) |
+| Version-catalog pins align across Shippopotamus apps | Stated in `contracts/UI_DESIGN_SPEC.md` §6.2 (ENC-90 adoption note) | The M3 Expressive API is internal in stable 1.4.0; the milestone pin is the only public route to it | Sean (ENC-90) |
+| Bars and sheets are Haze glass surfaces (`android/glass.md`) | Stated in `contracts/UI_DESIGN_SPEC.md` §6.9 | The overlay renders over other apps through `WindowManager`, outside the app's Haze tree | Sean (BLO-2 adoption) |
 
 When a task spans multiple domains, read all relevant contracts.
 
@@ -72,7 +72,7 @@ the `:core` library modules below, packages mapping to modules one-to-one.
 - `contracts/`: binding agent contracts (this file routes to them).
 - `config/detekt/`: Detekt static analysis config.
 - `third_party/whisper-android/`: **separate repo** (`browntown.development-group/whisper-android`) vendored as a git submodule and consumed via composite build. Do not edit it from this repo's tickets — library changes get their own tickets in that repo.
-- `gradle/libs.versions.toml`: version catalog. Versions are aligned with Enclave's catalog on purpose — do not bump one repo's pins without checking the other.
+- `gradle/libs.versions.toml`: version catalog. Versions track Enclave's catalog, with one registered divergence (the material3 pin — see the §1 exceptions register) — do not bump one repo's pins without checking the other and the register.
 
 Main toolchain: Gradle Kotlin DSL (wrapper, same version as Enclave), Kotlin /
 Compose / Hilt, CMake/Android NDK via the `whisper-android` library only.

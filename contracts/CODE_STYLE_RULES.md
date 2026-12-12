@@ -11,6 +11,9 @@ Kotlin and Compose idioms, naming, formatting, and stability rules.
 > the style canon is routed, chiefly `contracts/gospel/kotlin.md`,
 > with Compose mechanics in `contracts/gospel/android/compose.md` and
 > presentation rules in `contracts/gospel/android/presentation.md`.
+> Subsection notes below name the topic only (Kotlin / Compose /
+> Presentation); Failures is named once at §10.1, Testing routes via
+> `UNIT_TESTING.md`.
 
 ---
 
@@ -21,20 +24,19 @@ state, method references over new lambdas, `stateIn` with
 `WhileSubscribed(5_000)`, `collectAsStateWithLifecycle()`,
 `derivedStateOf`, slot APIs, business state in the ViewModel,
 `CompositionLocal` discipline, comment-the-why, `state.update { }`) lives
-in the gospels: `contracts/gospel/kotlin.md` and
-`contracts/gospel/android/compose.md`.
+in the gospels (topics: Kotlin + Compose).
 
 ## 1. Kotlin Conventions
 
 The Kotlin conventions (Kotlin 2.x / K2, explicit return types on public
 API, `val` over `var`, immutable collections, `when` over long if-else
 chains, no `!!`, extension functions in focused files, named arguments)
-live in the gospels: `contracts/gospel/kotlin.md`.
+live in the gospels (topic: Kotlin).
 
 ## 2. Naming
 
-The naming conventions live in the gospels:
-`contracts/gospel/kotlin.md`. Bloviate's examples:
+The naming conventions live in the gospels (topic:
+Kotlin). Bloviate's examples:
 
 | Element | Convention | Example |
 |---------|-----------|---------|
@@ -52,14 +54,13 @@ The naming conventions live in the gospels:
 
 The file organization rules (one public top-level composable per file;
 helper and preview composables below it as `private`) live in the
-gospels: `contracts/gospel/kotlin.md` and
-`contracts/gospel/android/compose.md`.
+gospels (topics: Kotlin + Compose).
 
 ## 4. Compose-Specific Rules
 
 Shared stability, modifier, state-hoisting, lambda, rigor, and
-composition rules: `contracts/gospel/android/compose.md` and
-`contracts/gospel/android/presentation.md`. Bloviate's §4.5 below is kept in full — its
+composition rules live in the gospels (topics: Compose +
+Presentation). Bloviate's §4.5 below is kept in full — its
 Performance Deferral rule is written for Bloviate's audio-frame and
 download state and outranks the gospel's generic wording where they
 differ.
@@ -73,7 +74,7 @@ differ.
 The coroutines and Flow rules (`viewModelScope`, injected scope-owned
 scopes for services, `collectAsStateWithLifecycle()`, `LaunchedEffect`
 one-shot collection, no `GlobalScope`, no `runBlocking` in production)
-live in the gospels: `contracts/gospel/kotlin.md`.
+live in the gospels (topic: Kotlin).
 
 **Bloviate local rule:** native/transcription calls are serialized (see
 `TRANSCRIPTION_RULES.md`); never call the engine concurrently.
@@ -83,12 +84,12 @@ live in the gospels: `contracts/gospel/kotlin.md`.
 The KDoc and comment rules (KDoc on public classes and non-obvious public
 functions only; inline comments for the "why"; no `TODO` comments in
 merged code — use the issue tracker; file-level comments only for
-contracts or architectural rationale) live in the gospels:
-`contracts/gospel/kotlin.md`.
+contracts or architectural rationale) live in the gospels
+(topic: Kotlin).
 
 ## 7. Formatting
 
-Shared formatting rules: `contracts/gospel/kotlin.md`.
+Shared formatting rules live in the gospels (topic: Kotlin).
 Bloviate's version below adds the local Detekt line-length allowance.
 
 - 4-space indent (Kotlin standard).
@@ -109,7 +110,7 @@ Bloviate's version below adds the local Detekt line-length allowance.
 
 ### 8.1 Test Coverage Discipline (Agent Mandate)
 
-Canon: `contracts/gospel/android/testing.md` (also `contracts/gospel/engineering/testing.md`).
+Canon topic: Testing — see the `UNIT_TESTING.md` routing header.
 
 ---
 

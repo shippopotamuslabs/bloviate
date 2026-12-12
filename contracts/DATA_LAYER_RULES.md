@@ -41,7 +41,7 @@ If a Room database is ever introduced, it lands in `data/` behind application po
 
 ## 3. Repository Pattern, Mapping & Threading
 
-- Repositories/stores implement `application/` port interfaces (`Repository` survives only as an infrastructure implementation-class name, never as interface vocabulary — see `contracts/gospel/android/architecture.md` and `contracts/gospel/engineering/principles.md`); data sources (DataStore, files, WorkManager) are injected via constructor.
+- Repositories/stores implement `application/` port interfaces (`Repository` survives only as an infrastructure implementation-class name, never as interface vocabulary — canon topics: Architecture + Principles (paths in the `ARCHITECTURE_RULES.md` routing header)); data sources (DataStore, files, WorkManager) are injected via constructor.
 - **Mapping boundaries:** persistence ↔ domain mapping happens entirely in `data/` (repository or dedicated mapper functions). Mappers are pure functions. Domain → presentation mapping happens in ViewModels.
 - **Threading boundaries:** all blocking file IO and hashing is `suspend` + `Dispatchers.IO`. Downloads expose progress as `Flow` from WorkManager state — no callbacks (see `ARCHITECTURE_RULES.md` §0).
 
