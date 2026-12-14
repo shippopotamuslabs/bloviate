@@ -1,4 +1,4 @@
-# Chomp Review — automated PR review via the chomp-reviewer reusable workflow (v2.7.7).
+# Chomp Review — automated PR review via the chomp-reviewer reusable workflow (v2.7.8).
 # Supply-chain note: the pin below is the `uses:` ref, always a release tag, never
 # a branch. Since chomp-reviewer v2.7.6 the scripts checkout resolves to the
 # workflow's own pinned commit (CHOMP-102), so there is no chomp_ref input to
@@ -12,7 +12,7 @@ permissions:
   pull-requests: read
 jobs:
   chomp-review:
-    uses: shippopotamuslabs/chomp-reviewer/.github/workflows/chomp-review.yml@v2.7.7
+    uses: shippopotamuslabs/chomp-reviewer/.github/workflows/chomp-review.yml@v2.7.8
     with:
       chomp_agent: "on"
     secrets:
