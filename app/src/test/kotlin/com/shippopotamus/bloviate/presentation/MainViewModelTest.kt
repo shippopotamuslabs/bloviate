@@ -27,8 +27,6 @@ import com.shippopotamus.bloviate.application.usecase.RefreshCustomStylesUseCase
 import com.shippopotamus.bloviate.application.usecase.RefreshMicPermissionUseCase
 import com.shippopotamus.bloviate.application.usecase.SaveBubbleAppearanceUseCase
 import com.shippopotamus.bloviate.application.usecase.SelectEngineUseCase
-import com.shippopotamus.bloviate.application.usecase.RefreshCloudTranscriptionStatusUseCase
-import com.shippopotamus.bloviate.application.usecase.SelectProcessingModeUseCase
 import com.shippopotamus.bloviate.application.usecase.SetAutoStartEnabledUseCase
 import com.shippopotamus.bloviate.application.port.AccountDeletionOutcome
 import com.shippopotamus.bloviate.application.port.LastStyledResult
@@ -140,8 +138,6 @@ class MainViewModelTest {
             ensureModel = EnsureModelUseCase(fakeModelStorePort),
             ensureParakeetModel = EnsureParakeetModelUseCase(fakeParakeetModelStorePort),
             selectEngine = SelectEngineUseCase(fakeEnginePreferencePort),
-            selectProcessingMode = SelectProcessingModeUseCase(FakeProcessingModePreferencePort()),
-            refreshCloudTranscriptionStatus = RefreshCloudTranscriptionStatusUseCase(FakeCloudTranscriptionPort()),
             saveBubbleAppearance = SaveBubbleAppearanceUseCase(fakeBubbleAppearancePort),
             isBatteryOptimizationExempt = IsBatteryOptimizationExemptUseCase(fakeBatteryExemptionPort),
             setAutoStartEnabled = SetAutoStartEnabledUseCase(fakeResidentPresencePort),
