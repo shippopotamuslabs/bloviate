@@ -42,6 +42,28 @@ enum class DictationEngineUi {
     PARAKEET,
 }
 
+/** Presentation-only mapping of where dictation audio is processed (BLO-234). */
+enum class ProcessingModeUi {
+    ON_DEVICE,
+    CLOUD,
+}
+
+/** Presentation-only mapping of the cloud transcription service's state (BLO-234). */
+enum class CloudStatusUi {
+
+    /** No check has completed yet this session. */
+    CHECKING,
+
+    /** The service is configured and reachable. */
+    READY,
+
+    /** The service has no provider key yet; cloud dictation cannot run. */
+    NOT_SET_UP,
+
+    /** The last check or call failed (offline, service down, signed out). */
+    NO_CONNECTION,
+}
+
 /**
  * The fallback in effect on the status screen: the user [selected] one
  * engine, but its model is not Ready yet, so dictation is currently
@@ -110,6 +132,8 @@ sealed interface SetupStatusUi {
  * the bubble itself, a projection of [bubbleServiceStatus]: wanted
  * but down reads [SetupBlocker.BUBBLE_NOT_RUNNING], switched off reads
  * [SetupBlocker.BUBBLE], running reads [SetupStatusUi.Ready] (BLO-189).
+ * Cloud mode (BLO-234) skips the model gate: it needs no downloaded
+ * model, and its own failures fall back to the local engine at send time.
  */
 fun MainUiState.setupStatus(): SetupStatusUi =
     when {
@@ -117,7 +141,8 @@ fun MainUiState.setupStatus(): SetupStatusUi =
         !watcherConnected -> SetupStatusUi.Blocked(SetupBlocker.WATCHER_DISCONNECTED)
         !overlayPermissionGranted -> SetupStatusUi.Blocked(SetupBlocker.OVERLAY)
         !micPermissionGranted -> SetupStatusUi.Blocked(SetupBlocker.MICROPHONE)
-        whisperModelStatus !is ModelUiStatus.Ready &&
+        selectedMode != ProcessingModeUi.CLOUD &&
+            whisperModelStatus !is ModelUiStatus.Ready &&
             parakeetModelStatus !is ModelUiStatus.Ready ->
             SetupStatusUi.Blocked(SetupBlocker.MODEL)
         else ->
@@ -338,6 +363,12 @@ data class MainUiState(
     val parakeetModelStatus: ModelUiStatus = ModelUiStatus.Absent,
     val selectedEngine: DictationEngineUi = DictationEngineUi.PARAKEET,
     val engineFallback: EngineFallbackUi? = null,
+
+    /** Where dictation runs (BLO-234): on this device until the user opts into cloud. */
+    val selectedMode: ProcessingModeUi = ProcessingModeUi.ON_DEVICE,
+
+    /** The cloud service's last known state, for the mode card's status line (BLO-234). */
+    val cloudStatus: CloudStatusUi = CloudStatusUi.CHECKING,
     val bubbleAppearance: BubbleAppearanceUi = BubbleAppearanceUi(),
 
     /** The account state (ENC-197, BLO-178): the shell shows for SignedOut and SignedIn alike. */

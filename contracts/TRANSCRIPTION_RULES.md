@@ -10,7 +10,7 @@ Non-negotiable rules for everything that turns audio into inserted text: the whi
 
 | Always | Never |
 | :--- | :--- |
-| Transcribe **on-device** by default (Phase 1: on-device only). | Send audio or transcripts off-device without the user's explicit opt-in to cloud mode. |
+| Transcribe **on-device** by default; cloud only on the user's explicit opt-in (§6). | Send audio or transcripts off-device without the user's explicit opt-in to cloud mode. |
 | Access transcription through the domain seams (`TranscriptionEngine`, `TextPostProcessor`). | Call `WhisperEngine`, JNI, or any engine implementation directly from `presentation/` or `service/`. |
 | Keep the engine context **warm** in `BubbleOverlayService` while dictation is enabled. | Init/close the whisper context per utterance (Enclave's chat pattern — wrong for a 30×/day bubble). |
 | Serialize engine calls behind a `Mutex`. | Call the native engine concurrently. |
@@ -20,7 +20,7 @@ Non-negotiable rules for everything that turns audio into inserted text: the whi
 
 ## 1. Core Constraints
 
-- **On-device priority:** default operations proceed entirely on-device. No network use except (a) model downloads and (b) future opt-in cloud mode (§6).
+- **On-device priority:** default operations proceed entirely on-device. No network use except (a) model downloads and (b) opt-in cloud mode (§6).
 - **Runtime:** whisper.cpp via the shared `whisper-android` library (`WhisperEngine` API). The library is a separate repo — changes to it get their own tickets there, never drive-by edits through the submodule.
 - **No on-device LLM cleanup — ever** (user decision, 2026-10-17). Cleanup is deterministic (§5). Do not propose llama.cpp/LLM post-processing on the phone.
 - **Target:** Android 14+ (minSdk 34), arm64-v8a.
@@ -31,7 +31,7 @@ Non-negotiable rules for everything that turns audio into inserted text: the whi
 2. **No auto-stop on pauses.** Stop is user-driven (tap / hold-release). Thinking pauses never cut a dictation: short silences are speech cadence, and the session rides through them. (Do **not** port Enclave's 10-second silence finalization — it is right for chat, wrong for dictation.)
 3. **Inactivity auto-finish (ENC-160).** Thirty seconds of consecutive dead air — every 10 ms frame below `SilenceTrimmer.SILENCE_RMS_THRESHOLD`, the same definition of "speech" the trim uses — finishes the recording exactly like a stop. Thirty seconds is an order of magnitude beyond any thinking pause: it means the mic was left on or the thought is finished. The finish reason rides the stop result so Done can name it.
 4. **Absolute safety backstop (10 minutes).** A recording still going after ten minutes of continuous speech finishes exactly like a stop. Almost unreachable (dead air fires first); it bounds only a truly runaway buffer (~38 MB worst case) and a pathological one-pass decode.
-5. Stop → trim leading/trailing silence (energy threshold; Enclave's 0.015 amplitude / 0.02 RMS values are the starting point) → transcribe the whole buffered utterance in **one pass**. (Chunked/streaming transcription into the final text is forbidden: Whisper's 30-second-window architecture makes chunked output markedly worse. Provisional re-transcription for *display only* is a future option, never the inserted text.)
+5. Stop → trim leading/trailing silence (energy threshold; Enclave's 0.015 amplitude / 0.02 RMS values are the starting point) → transcribe the whole buffered utterance in **one pass**. (Chunked/streaming transcription into the final text is forbidden: Whisper's 30-second-window architecture makes chunked output markedly worse. Provisional re-transcription for *display only* is a future option, never the inserted text.) In cloud mode the same whole utterance goes to the cloud engine in one request (§6): the one-pass rule binds there too — a cloud transcript is the provider's single-pass result for the full audio, never stitched partials.
 6. Transcript → `TextPostProcessor` (§5) → insertion (splice-first, `ARCHITECTURE_RULES.md` §5.3).
 7. Failure at any step leaves existing text untouched and keeps the audio buffer long enough for one retry tap.
 
@@ -69,9 +69,9 @@ Whisper `initial_prompt` biasing for dictionary terms is a Phase 2 candidate **o
 
 ## 6. Processing Modes & Future Engines
 
-- Settings exposes `ProcessingMode.ON_DEVICE` in Phase 1; the enum/UI slot for cloud is reserved, not built.
+- Settings exposes the `ProcessingMode` choice: `ON_DEVICE` (the default) or `CLOUD` (opt-in, BLO-234). The choice is a persisted preference the selecting engine resolves at call time — a model-manager decision, never a call-site branch.
 - **Parakeet (ENC-54):** NVIDIA Parakeet TDT 0.6B v3 via sherpa-onnx is the planned second on-device engine behind the same `TranscriptionEngine` seam — recommended default download when it lands; whisper remains the engine for languages outside Parakeet's set. Engine choice is a model-manager decision, never a call-site branch.
-- **Cloud mode (future, opt-in, off by default):** API-based (hosted Whisper + cheap LLM cleanup; no self-hosted GPU). The UI must state plainly that enabling it sends audio/text off-device. **Never ship a provider API key in the APK** — key distribution must be designed and approved first (rule carried from Stratum `AGENTS.md` §4.6).
+- **Cloud mode (BLO-234, opt-in, off by default):** API-based, no self-hosted GPU. Provider: Meta Muse Voice Transcribe. **Never ship a provider API key in the APK** (rule carried from Stratum `AGENTS.md` §4.6): the key lives in the broker Cloud Function's secret config (`META_MODEL_API_KEY`), and the client talks only to the broker — the `transcribeAudio` and `cloudTranscriptionStatus` callables, App Check enforced, sign-in required. The broker calls Meta's one-shot endpoint in PUSH_TO_TALK mode: the client delimits the turn, the whole trimmed utterance goes in one request, and the returned transcript is the only text that enters the §5 pipeline. Capture stays on-device, and on any cloud failure — offline, broker down, key not yet configured, or an utterance over the callable payload cap (about three and a half minutes of audio) — the buffered audio transcribes with the local engine instead: a cloud failure never loses a dictation. The UI states plainly that enabling cloud mode sends audio off-device, and shows an honest state while the service is not set up. Personal-dictionary terms ride along as recognition-biasing keywords; dictionary post-replacement and styles stay downstream, unchanged. A realtime streaming transport with live partial display remains a future option behind the same seam (partials display-only, per §2 point 5); it needs a relay host, which the Functions-only backend does not provide.
 
 ## 7. Executable Validation
 1. **Compile:** Run `./gradlew :app:assembleDebug`. Must pass.
