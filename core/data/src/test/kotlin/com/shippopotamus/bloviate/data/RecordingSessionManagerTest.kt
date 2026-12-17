@@ -1,9 +1,11 @@
 package com.shippopotamus.bloviate.data
 
 import com.shippopotamus.bloviate.domain.model.AutoFinishReason
+import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.RecordingSessionState
 import com.shippopotamus.bloviate.testing.FakeAudioCapturePort
 import com.shippopotamus.bloviate.testing.FakeMicPermissionPort
+import com.shippopotamus.bloviate.testing.FakeProcessingModePreferencePort
 import com.shippopotamus.bloviate.testing.FakeActiveModelStorePort
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -21,6 +23,7 @@ class RecordingSessionManagerTest {
     private val fakeCapture = FakeAudioCapturePort()
     private val fakeModelStore = FakeActiveModelStorePort()
     private val fakeMicPermission = FakeMicPermissionPort()
+    private val fakeModePreference = FakeProcessingModePreferencePort()
 
     @Test
     fun `state is unavailable until the model is ready and the mic is granted`() = runTest {
@@ -290,6 +293,16 @@ class RecordingSessionManagerTest {
     }
 
     @Test
+    fun `cloud mode is available with the mic granted and no model ready`() = runTest {
+        fakeMicPermission.setGranted(true)
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        val session = createSession()
+        runCurrent()
+
+        assertEquals(RecordingSessionState.Idle, session.state.value)
+    }
+
+    @Test
     fun `losing availability mid-idle returns the state to unavailable`() = runTest {
         makeAvailable()
         val session = createSession()
@@ -311,6 +324,7 @@ class RecordingSessionManagerTest {
             audioCapture = fakeCapture,
             modelStore = fakeModelStore,
             micPermission = fakeMicPermission,
+            modePreference = fakeModePreference,
             sessionScope = scope,
         )
 

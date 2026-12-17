@@ -11,6 +11,8 @@ import com.shippopotamus.bloviate.testing.FakeAuthSession
 import com.shippopotamus.bloviate.testing.FakeBubbleAppearancePort
 import com.shippopotamus.bloviate.testing.FakeBubbleServiceStatePort
 import com.shippopotamus.bloviate.testing.FakeEnginePreferencePort
+import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionPort
+import com.shippopotamus.bloviate.testing.FakeProcessingModePreferencePort
 import com.shippopotamus.bloviate.testing.FakeModelStorePort
 import com.shippopotamus.bloviate.testing.FakeOnboardingPort
 import com.shippopotamus.bloviate.testing.FakeParakeetModelStorePort
@@ -31,6 +33,8 @@ class LiveSetupStateResolverTest {
     private val fakeWhisperStore = FakeModelStorePort()
     private val fakeParakeetStore = FakeParakeetModelStorePort()
     private val fakeEnginePreference = FakeEnginePreferencePort()
+    private val fakeModePreference = FakeProcessingModePreferencePort()
+    private val fakeCloudTranscription = FakeCloudTranscriptionPort()
     private val fakeBubbleAppearance = FakeBubbleAppearancePort()
     private val fakeResidentPresence = FakeResidentPresencePort()
     private val fakeAuthSession = FakeAuthSession()
@@ -43,6 +47,8 @@ class LiveSetupStateResolverTest {
             whisperStore = fakeWhisperStore,
             parakeetStore = fakeParakeetStore,
             enginePreference = fakeEnginePreference,
+            modePreference = fakeModePreference,
+            cloudTranscription = fakeCloudTranscription,
             bubbleAppearance = fakeBubbleAppearance,
             residentPresence = fakeResidentPresence,
             authSession = fakeAuthSession,

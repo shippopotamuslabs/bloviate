@@ -27,6 +27,8 @@ import com.shippopotamus.bloviate.application.usecase.RefreshCustomStylesUseCase
 import com.shippopotamus.bloviate.application.usecase.RefreshMicPermissionUseCase
 import com.shippopotamus.bloviate.application.usecase.SaveBubbleAppearanceUseCase
 import com.shippopotamus.bloviate.application.usecase.SelectEngineUseCase
+import com.shippopotamus.bloviate.application.usecase.RefreshCloudTranscriptionStatusUseCase
+import com.shippopotamus.bloviate.application.usecase.SelectProcessingModeUseCase
 import com.shippopotamus.bloviate.application.usecase.SetAutoStartEnabledUseCase
 import com.shippopotamus.bloviate.application.port.AccountDeletionOutcome
 import com.shippopotamus.bloviate.application.port.LastStyledResult
@@ -56,6 +58,8 @@ import com.shippopotamus.bloviate.testing.FakeBubbleAppearancePort
 import com.shippopotamus.bloviate.testing.FakeBubbleOverlayAccessPort
 import com.shippopotamus.bloviate.testing.FakeBubbleServiceStatePort
 import com.shippopotamus.bloviate.testing.FakeEnginePreferencePort
+import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionPort
+import com.shippopotamus.bloviate.testing.FakeProcessingModePreferencePort
 import com.shippopotamus.bloviate.testing.FakeMicPermissionPort
 import com.shippopotamus.bloviate.testing.FakeModelStorePort
 import com.shippopotamus.bloviate.testing.FakeOnboardingPort
@@ -120,6 +124,8 @@ class MainViewModelTest {
                     whisperStore = fakeModelStorePort,
                     parakeetStore = fakeParakeetModelStorePort,
                     enginePreference = fakeEnginePreferencePort,
+                    modePreference = FakeProcessingModePreferencePort(),
+                    cloudTranscription = FakeCloudTranscriptionPort(),
                     bubbleAppearance = fakeBubbleAppearancePort,
                     residentPresence = fakeResidentPresencePort,
                     authSession = auth,
@@ -134,6 +140,8 @@ class MainViewModelTest {
             ensureModel = EnsureModelUseCase(fakeModelStorePort),
             ensureParakeetModel = EnsureParakeetModelUseCase(fakeParakeetModelStorePort),
             selectEngine = SelectEngineUseCase(fakeEnginePreferencePort),
+            selectProcessingMode = SelectProcessingModeUseCase(FakeProcessingModePreferencePort()),
+            refreshCloudTranscriptionStatus = RefreshCloudTranscriptionStatusUseCase(FakeCloudTranscriptionPort()),
             saveBubbleAppearance = SaveBubbleAppearanceUseCase(fakeBubbleAppearancePort),
             isBatteryOptimizationExempt = IsBatteryOptimizationExemptUseCase(fakeBatteryExemptionPort),
             setAutoStartEnabled = SetAutoStartEnabledUseCase(fakeResidentPresencePort),
