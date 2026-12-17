@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.shippopotamus.bloviate.BuildConfig
 import com.shippopotamus.bloviate.application.port.AccountDeletionOutcome
 import com.shippopotamus.bloviate.application.port.AuthState
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionStatus
 import com.shippopotamus.bloviate.application.port.BubbleStartRequest
 import com.shippopotamus.bloviate.application.port.LastStyledResult
 import com.shippopotamus.bloviate.application.port.LiveSetupState
@@ -22,10 +23,12 @@ import com.shippopotamus.bloviate.application.usecase.ObserveLiveSetupStateUseCa
 import com.shippopotamus.bloviate.application.usecase.ObserveSelectedStyleUseCase
 import com.shippopotamus.bloviate.application.usecase.RecordBubbleUserStartUseCase
 import com.shippopotamus.bloviate.application.usecase.RecordBubbleUserStopUseCase
+import com.shippopotamus.bloviate.application.usecase.RefreshCloudTranscriptionStatusUseCase
 import com.shippopotamus.bloviate.application.usecase.RefreshCustomStylesUseCase
 import com.shippopotamus.bloviate.application.usecase.RefreshMicPermissionUseCase
 import com.shippopotamus.bloviate.application.usecase.SaveBubbleAppearanceUseCase
 import com.shippopotamus.bloviate.application.usecase.SelectEngineUseCase
+import com.shippopotamus.bloviate.application.usecase.SelectProcessingModeUseCase
 import com.shippopotamus.bloviate.application.usecase.SelectStyleUseCase
 import com.shippopotamus.bloviate.application.usecase.SubmitOutputReportOutcome
 import com.shippopotamus.bloviate.application.usecase.SubmitOutputReportUseCase
@@ -37,6 +40,7 @@ import com.shippopotamus.bloviate.domain.evaluator.BubbleServiceStartPolicy
 import com.shippopotamus.bloviate.domain.model.BubbleAppearance
 import com.shippopotamus.bloviate.domain.model.DictationEngine
 import com.shippopotamus.bloviate.domain.model.ModelState
+import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.StyleCatalog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +66,7 @@ import javax.inject.Inject
  * inputs (ENC-142): the bubble pipeline consumes it directly, and
  * Setup no longer renders a focus readout.
  */
-@Suppress("LongParameterList") // One injected use case per capability, per the ViewModel rules.
+@Suppress("LongParameterList", "TooManyFunctions") // One injected use case and one handler per capability, per the ViewModel rules.
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val observeLiveSetupState: ObserveLiveSetupStateUseCase,
@@ -73,6 +77,8 @@ class MainViewModel @Inject constructor(
     private val ensureModel: EnsureModelUseCase,
     private val ensureParakeetModel: EnsureParakeetModelUseCase,
     private val selectEngine: SelectEngineUseCase,
+    private val selectProcessingMode: SelectProcessingModeUseCase,
+    private val refreshCloudTranscriptionStatus: RefreshCloudTranscriptionStatusUseCase,
     private val saveBubbleAppearance: SaveBubbleAppearanceUseCase,
     private val isBatteryOptimizationExempt: IsBatteryOptimizationExemptUseCase,
     private val setAutoStartEnabled: SetAutoStartEnabledUseCase,
@@ -110,6 +116,16 @@ class MainViewModel @Inject constructor(
         // receiver funnel through. distinctUntilChanged makes one
         // attempt per entry into the due state; a refused start waits
         // for the manual refresh in Setup instead of retrying.
+        // Cloud status (BLO-234): entering cloud mode asks the broker
+        // whether it is configured, so the mode card can show an honest
+        // state instead of a toggle that silently cannot work.
+        viewModelScope.launch {
+            observeLiveSetupState().map { state -> state.selectedMode }
+                .distinctUntilChanged()
+                .collect { mode ->
+                    if (mode == ProcessingMode.CLOUD) refreshCloudTranscriptionStatus()
+                }
+        }
         viewModelScope.launch {
             observeLiveSetupState().map { state ->
                 state.authState is AuthState.Authenticated &&
@@ -232,6 +248,22 @@ class MainViewModel @Inject constructor(
                 when (engine) {
                     DictationEngineUi.WHISPER -> DictationEngine.WHISPER
                     DictationEngineUi.PARAKEET -> DictationEngine.PARAKEET
+                },
+            )
+        }
+    }
+
+    /**
+     * Mode toggle (BLO-234): persists where dictation runs. Cloud is an
+     * opt-in the user makes here, with the disclosure on the card; the
+     * status refresh follows from the mode change in [init].
+     */
+    fun onSelectProcessingMode(mode: ProcessingModeUi) {
+        viewModelScope.launch {
+            selectProcessingMode(
+                when (mode) {
+                    ProcessingModeUi.ON_DEVICE -> ProcessingMode.ON_DEVICE
+                    ProcessingModeUi.CLOUD -> ProcessingMode.CLOUD
                 },
             )
         }
@@ -546,6 +578,8 @@ class MainViewModel @Inject constructor(
             parakeetModelStatus = mapModelStatus(live.parakeetModelState),
             selectedEngine = mapEngine(live.selectedEngine),
             engineFallback = mapEngineFallback(live),
+            selectedMode = mapMode(live.selectedMode),
+            cloudStatus = mapCloudStatus(live.cloudStatus),
             bubbleAppearance = live.bubbleAppearance.toUi(),
             bubbleEnabled = !live.residentPresence.userStopped,
             autoStartEnabled = live.residentPresence.autoStartEnabled,
@@ -605,6 +639,20 @@ private fun ReportReasonUi.toDomain(): OutputReportReason =
         ReportReasonUi.HATEFUL -> OutputReportReason.HATEFUL
         ReportReasonUi.WRONG -> OutputReportReason.WRONG
         ReportReasonUi.OTHER -> OutputReportReason.OTHER
+    }
+
+private fun mapMode(mode: ProcessingMode): ProcessingModeUi =
+    when (mode) {
+        ProcessingMode.ON_DEVICE -> ProcessingModeUi.ON_DEVICE
+        ProcessingMode.CLOUD -> ProcessingModeUi.CLOUD
+    }
+
+private fun mapCloudStatus(status: CloudTranscriptionStatus): CloudStatusUi =
+    when (status) {
+        CloudTranscriptionStatus.UNKNOWN -> CloudStatusUi.CHECKING
+        CloudTranscriptionStatus.AVAILABLE -> CloudStatusUi.READY
+        CloudTranscriptionStatus.UNCONFIGURED -> CloudStatusUi.NOT_SET_UP
+        CloudTranscriptionStatus.UNREACHABLE -> CloudStatusUi.NO_CONNECTION
     }
 
 private fun mapEngine(engine: DictationEngine): DictationEngineUi =

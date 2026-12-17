@@ -96,6 +96,7 @@ fun MainRoute(
                 onWhisperDownloadClick = viewModel::onWhisperDownloadClick,
                 onParakeetDownloadClick = viewModel::onParakeetDownloadClick,
                 onSelectEngine = viewModel::onSelectEngine,
+                onSelectProcessingMode = viewModel::onSelectProcessingMode,
                 onBubbleOpacityChange = viewModel::onBubbleOpacityChange,
                 onBubbleSizeChange = viewModel::onBubbleSizeChange,
                 onBubbleShapeChange = viewModel::onBubbleShapeChange,

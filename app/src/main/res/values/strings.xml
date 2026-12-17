@@ -67,6 +67,16 @@
     <string name="engine_parakeet_short">Parakeet</string>
     <string name="engine_parakeet_sub">640 MB · English + 25 languages</string>
     <string name="engine_fallback_note">%1$s selected — using %2$s until the %1$s model downloads</string>
+    <string name="transcription_section_title">Transcription</string>
+    <string name="processing_mode_on_device_short">On this device</string>
+    <string name="processing_mode_cloud_short">Cloud (Meta)</string>
+    <string name="processing_mode_on_device_note">Transcribed on this phone. Private, and it works offline.</string>
+    <string name="processing_mode_cloud_note">Your audio is sent to Meta to transcribe it. Needs internet.</string>
+    <string name="processing_mode_cloud_fallback_note">If the cloud can\'t be reached, dictation runs on this device with the model below.</string>
+    <string name="processing_mode_cloud_checking">Checking the cloud service…</string>
+    <string name="processing_mode_cloud_not_set_up">Cloud isn\'t set up yet. Dictation keeps working on this device.</string>
+    <string name="processing_mode_cloud_no_connection">Can\'t reach the cloud service. Dictation keeps working on this device.</string>
+    <string name="footer_privacy_cloud">Cloud mode is on: audio goes to Meta to be transcribed.</string>
     <string name="engine_attribution">Parakeet TDT 0.6B v3 © NVIDIA, licensed CC-BY-4.0; recognition by sherpa-onnx (Apache-2.0). Whisper base.en via whisper.cpp (MIT).</string>
     <string name="footer_privacy">Audio stays on this phone.</string>
     <string name="bubble_look_title">Bubble look</string>

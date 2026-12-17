@@ -109,6 +109,7 @@ fun SetupScreen(
     onWhisperDownloadClick: () -> Unit,
     onParakeetDownloadClick: () -> Unit,
     onSelectEngine: (DictationEngineUi) -> Unit,
+    onSelectProcessingMode: (ProcessingModeUi) -> Unit,
     onBubbleOpacityChange: (Float) -> Unit,
     onBubbleSizeChange: (BubbleSizeUi) -> Unit,
     onBubbleShapeChange: (BubbleShapeUi) -> Unit,
@@ -190,6 +191,13 @@ fun SetupScreen(
                 onTintChange = onBubbleTintChange,
             )
             DashboardSectionHeader(
+                text = stringResource(R.string.transcription_section_title),
+            )
+            TranscriptionModeCard(
+                uiState = uiState,
+                onSelectProcessingMode = onSelectProcessingMode,
+            )
+            DashboardSectionHeader(
                 text = stringResource(R.string.model_card_title),
             )
             VoiceModelsCard(
@@ -232,7 +240,7 @@ fun SetupScreen(
                     onReportSentDismiss = onReportSentDismiss,
                 )
             }
-            SetupFooter()
+            SetupFooter(uiState = uiState)
         }
         AccountDeletionDialogs(
             deletion = uiState.deletion,
@@ -1050,6 +1058,86 @@ private const val PERCENT_WHOLE: Float = 100f
 private const val SIZE_SEGMENT_COUNT: Int = 3
 
 /**
+ * Where dictation runs (BLO-234): one segmented choice between this
+ * device and the cloud, with the plain consequence of each under it.
+ * Cloud is opt-in here — the note under the cloud choice says the audio
+ * leaves the phone, and the status line under that says whether the
+ * cloud service can actually take a dictation right now. When it cannot,
+ * the line says dictation keeps working on this device, because it
+ * does: the engine below is the fallback.
+ */
+@Composable
+private fun TranscriptionModeCard(
+    uiState: MainUiState,
+    onSelectProcessingMode: (ProcessingModeUi) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    DashboardCard(modifier = modifier) {
+        Column(
+            modifier = Modifier.padding(
+                start = BloviateSpacing.s16,
+                end = BloviateSpacing.s16,
+                top = BloviateSpacing.s12,
+                bottom = BloviateSpacing.s12,
+            ),
+            verticalArrangement = Arrangement.spacedBy(BloviateSpacing.s8),
+        ) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                EngineSegment(
+                    label = stringResource(R.string.processing_mode_on_device_short),
+                    selected = uiState.selectedMode == ProcessingModeUi.ON_DEVICE,
+                    enabled = true,
+                    index = 0,
+                    onClick = { onSelectProcessingMode(ProcessingModeUi.ON_DEVICE) },
+                )
+                EngineSegment(
+                    label = stringResource(R.string.processing_mode_cloud_short),
+                    selected = uiState.selectedMode == ProcessingModeUi.CLOUD,
+                    enabled = true,
+                    index = 1,
+                    onClick = { onSelectProcessingMode(ProcessingModeUi.CLOUD) },
+                )
+            }
+            when (uiState.selectedMode) {
+                ProcessingModeUi.ON_DEVICE -> Text(
+                    text = stringResource(R.string.processing_mode_on_device_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ProcessingModeUi.CLOUD -> {
+                    Text(
+                        text = stringResource(R.string.processing_mode_cloud_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    when (uiState.cloudStatus) {
+                        CloudStatusUi.READY -> StatusChip(
+                            text = stringResource(R.string.model_chip_ready),
+                            tone = StatusTone.POSITIVE,
+                        )
+                        CloudStatusUi.CHECKING -> Text(
+                            text = stringResource(R.string.processing_mode_cloud_checking),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        CloudStatusUi.NOT_SET_UP -> Text(
+                            text = stringResource(R.string.processing_mode_cloud_not_set_up),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        CloudStatusUi.NO_CONNECTION -> Text(
+                            text = stringResource(R.string.processing_mode_cloud_no_connection),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Per-engine model rows + the engine choice (ENC-54, dashboard form
  * ENC-75): each row's trailing slot carries its lifecycle — Ready chip,
  * compact Download button, progress while downloading, Try again after
@@ -1115,6 +1203,13 @@ private fun VoiceModelsCard(
                         engineShortName(fallback.selected),
                         engineShortName(fallback.effective),
                     ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (uiState.selectedMode == ProcessingModeUi.CLOUD) {
+                Text(
+                    text = stringResource(R.string.processing_mode_cloud_fallback_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1350,7 +1445,7 @@ private fun AccountCard(
  * way to tell which build is installed).
  */
 @Composable
-private fun SetupFooter(modifier: Modifier = Modifier) {
+private fun SetupFooter(uiState: MainUiState, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1368,7 +1463,13 @@ private fun SetupFooter(modifier: Modifier = Modifier) {
                 modifier = Modifier.size(13.dp),
             )
             Text(
-                text = stringResource(R.string.footer_privacy),
+                text = stringResource(
+                    if (uiState.selectedMode == ProcessingModeUi.CLOUD) {
+                        R.string.footer_privacy_cloud
+                    } else {
+                        R.string.footer_privacy
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1409,6 +1510,7 @@ private fun SetupScreenEmptyPreview() {
             onWhisperDownloadClick = {},
             onParakeetDownloadClick = {},
             onSelectEngine = {},
+            onSelectProcessingMode = {},
             onBubbleOpacityChange = {},
             onBubbleSizeChange = {},
             onBubbleShapeChange = {},
@@ -1464,6 +1566,59 @@ private fun SetupScreenPopulatedPreview() {
             onWhisperDownloadClick = {},
             onParakeetDownloadClick = {},
             onSelectEngine = {},
+            onSelectProcessingMode = {},
+            onBubbleOpacityChange = {},
+            onBubbleSizeChange = {},
+            onBubbleShapeChange = {},
+            onBubbleTintChange = {},
+            onSignOut = {},
+            onSignInClick = {},
+            onSignInErrorDismiss = {},
+            onDeleteAccountClick = {},
+            onDeleteAccountContinue = {},
+            onDeleteAccountDismiss = {},
+            onDeleteAccountConfirm = {},
+            onAccountDeletedDismiss = {},
+            onReportClick = {},
+            onReportDismiss = {},
+            onReportReasonClick = {},
+            onReportSentDismiss = {},
+            onRunSetupAgain = {},
+        )
+    }
+}
+
+@Suppress("UnusedPrivateMember") // Invoked by the IDE preview renderer, not from code.
+@Preview(name = "Cloud not set up - Dark", showBackground = true)
+@Composable
+private fun SetupScreenCloudPreview() {
+    PreviewTheme {
+        SetupScreen(
+            uiState = MainUiState(
+                watcherEnabled = true,
+                watcherConnected = true,
+                overlayPermissionGranted = true,
+                bubbleServiceRunning = true,
+                bubbleEnabled = true,
+                batteryExempt = true,
+                micPermissionGranted = true,
+                whisperModelStatus = ModelUiStatus.Ready,
+                parakeetModelStatus = ModelUiStatus.Ready,
+                selectedEngine = DictationEngineUi.PARAKEET,
+                selectedMode = ProcessingModeUi.CLOUD,
+                cloudStatus = CloudStatusUi.NOT_SET_UP,
+            ),
+            onOpenAccessibilitySettings = {},
+            onOpenOverlaySettings = {},
+            onOpenBatterySettings = {},
+            onStartBubble = {},
+            onStopBubble = {},
+            onAutoStartEnabledChange = {},
+            onRequestMicPermission = {},
+            onWhisperDownloadClick = {},
+            onParakeetDownloadClick = {},
+            onSelectEngine = {},
+            onSelectProcessingMode = {},
             onBubbleOpacityChange = {},
             onBubbleSizeChange = {},
             onBubbleShapeChange = {},
@@ -1513,6 +1668,7 @@ private fun SetupScreenDownloadingPreview() {
             onWhisperDownloadClick = {},
             onParakeetDownloadClick = {},
             onSelectEngine = {},
+            onSelectProcessingMode = {},
             onBubbleOpacityChange = {},
             onBubbleSizeChange = {},
             onBubbleShapeChange = {},
@@ -1561,6 +1717,7 @@ private fun SetupScreenOffPreview() {
             onWhisperDownloadClick = {},
             onParakeetDownloadClick = {},
             onSelectEngine = {},
+            onSelectProcessingMode = {},
             onBubbleOpacityChange = {},
             onBubbleSizeChange = {},
             onBubbleShapeChange = {},
