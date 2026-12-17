@@ -69,6 +69,7 @@ import com.shippopotamus.bloviate.R
 import com.shippopotamus.bloviate.domain.diagnostics.CadenceCounters
 import com.shippopotamus.bloviate.domain.evaluator.BubbleAppearanceMath
 import com.shippopotamus.bloviate.domain.evaluator.ElapsedTimeFormatter
+import com.shippopotamus.bloviate.domain.evaluator.PartialCaptionWindow
 import com.shippopotamus.bloviate.domain.evaluator.WaveformHistory
 import com.shippopotamus.bloviate.domain.model.AutoFinishReason
 import com.shippopotamus.bloviate.domain.model.BubbleAppearance
@@ -130,6 +131,14 @@ private const val NOT_STYLED_DISPLAY_MS: Long = 3_000L
 /** BLO-235 live-partial caption bounds: a confidence signal, not a reading surface. */
 private val PARTIAL_CAPTION_MAX_WIDTH: Dp = 280.dp
 private const val PARTIAL_CAPTION_MAX_LINES: Int = 2
+
+/**
+ * The caption's horizontal content padding (BLO-238): one constant
+ * feeds both the layout padding and the tail window's measurement
+ * width, so the measured line count always matches the laid-out
+ * caption.
+ */
+private val PARTIAL_CAPTION_HORIZONTAL_PADDING: Dp = BloviateSpacing.s16
 
 /**
  * Widest elapsed readout the recording bar can show (ENC-162): the
@@ -873,7 +882,7 @@ private fun LivePartialCaption(
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val contentMaxWidthPx = with(density) {
-        (PARTIAL_CAPTION_MAX_WIDTH - BloviateSpacing.s16 * 2).roundToPx()
+        (PARTIAL_CAPTION_MAX_WIDTH - PARTIAL_CAPTION_HORIZONTAL_PADDING * 2).roundToPx()
     }
     val displayText = remember(text, contentMaxWidthPx, style) {
         PartialCaptionWindow.tail(text) { candidate ->
@@ -899,7 +908,7 @@ private fun LivePartialCaption(
             maxLines = PARTIAL_CAPTION_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(
-                horizontal = BloviateSpacing.s16,
+                horizontal = PARTIAL_CAPTION_HORIZONTAL_PADDING,
                 vertical = BloviateSpacing.s8,
             ),
         )

@@ -1,4 +1,4 @@
-package com.shippopotamus.bloviate.service
+package com.shippopotamus.bloviate.domain.evaluator
 
 /**
  * Tail windowing for the live partial caption (BLO-238).

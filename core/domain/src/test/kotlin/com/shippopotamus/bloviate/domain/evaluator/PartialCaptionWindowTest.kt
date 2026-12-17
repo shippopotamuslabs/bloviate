@@ -1,4 +1,4 @@
-package com.shippopotamus.bloviate.service
+package com.shippopotamus.bloviate.domain.evaluator
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
