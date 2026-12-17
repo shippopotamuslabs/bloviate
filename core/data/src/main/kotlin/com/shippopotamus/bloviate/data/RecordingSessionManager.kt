@@ -6,11 +6,13 @@ import com.shippopotamus.bloviate.domain.evaluator.AmplitudeCalculator
 import com.shippopotamus.bloviate.domain.evaluator.SilenceTrimmer
 import com.shippopotamus.bloviate.domain.model.AutoFinishReason
 import com.shippopotamus.bloviate.domain.model.ModelState
+import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.StopResult
 import com.shippopotamus.bloviate.domain.model.RecordingSessionState
 import com.shippopotamus.bloviate.application.port.ActiveModelStorePort
 import com.shippopotamus.bloviate.application.port.AudioCapturePort
 import com.shippopotamus.bloviate.application.port.MicPermissionPort
+import com.shippopotamus.bloviate.application.port.ProcessingModePreferencePort
 import com.shippopotamus.bloviate.application.port.RecordingSessionPort
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -52,14 +54,19 @@ import javax.inject.Singleton
  * chunks are stored whole, exactly as captured.
  *
  * Availability: the published state is [RecordingSessionState.Unavailable]
- * unless the **effective engine's** model is [ModelState.Ready] (via
- * [ActiveModelStorePort], ENC-54) and the mic permission is granted.
+ * unless the mic permission is granted and a transcription path exists —
+ * the **effective engine's** model is [ModelState.Ready] (via
+ * [ActiveModelStorePort], ENC-54), or the user has opted into cloud mode
+ * (BLO-234), which needs no on-device model. Cloud readiness itself is
+ * resolved at send time by the selecting engine, with the local engine
+ * as its fallback.
  */
 @Singleton
 class RecordingSessionManager @Inject constructor(
     private val audioCapture: AudioCapturePort,
     private val modelStore: ActiveModelStorePort,
     private val micPermission: MicPermissionPort,
+    private val modePreference: ProcessingModePreferencePort,
     private val sessionScope: CoroutineScope,
 ) : RecordingSessionPort {
 
@@ -92,8 +99,12 @@ class RecordingSessionManager @Inject constructor(
 
     init {
         sessionScope.launch {
-            combine(modelStore.state, micPermission.isGranted) { modelState, micGranted ->
-                modelState is ModelState.Ready && micGranted
+            combine(
+                modelStore.state,
+                micPermission.isGranted,
+                modePreference.selectedMode,
+            ) { modelState, micGranted, mode ->
+                micGranted && (modelState is ModelState.Ready || mode == ProcessingMode.CLOUD)
             }.collect { available -> onAvailabilityChanged(available) }
         }
     }

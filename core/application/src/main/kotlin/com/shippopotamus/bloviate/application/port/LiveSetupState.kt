@@ -4,6 +4,7 @@ import com.shippopotamus.bloviate.domain.model.BubbleAppearance
 import com.shippopotamus.bloviate.domain.model.DictationEngine
 import com.shippopotamus.bloviate.domain.model.ModelState
 import com.shippopotamus.bloviate.domain.model.OnboardingProgress
+import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.ResidentPresenceState
 
 /**
@@ -29,6 +30,8 @@ data class LiveSetupState(
     val parakeetModelState: ModelState,
     val selectedEngine: DictationEngine,
     val effectiveEngine: DictationEngine?,
+    val selectedMode: ProcessingMode,
+    val cloudStatus: CloudTranscriptionStatus,
     val bubbleAppearance: BubbleAppearance,
     val residentPresence: ResidentPresenceState,
     val authState: AuthState,
