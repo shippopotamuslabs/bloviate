@@ -10,16 +10,14 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.shippopotamus.bloviate.domain.evaluator.EditableNodeRule
 import com.shippopotamus.bloviate.domain.evaluator.FieldFocusEvaluator
 import com.shippopotamus.bloviate.domain.evaluator.KeyboardWatchdogPolicy
 import com.shippopotamus.bloviate.domain.evaluator.NotificationShadeFreezePolicy
 import com.shippopotamus.bloviate.domain.evaluator.TextSplicer
-import com.shippopotamus.bloviate.domain.evaluator.TraversalFieldLocator
 import com.shippopotamus.bloviate.domain.model.FieldFocusState
 import com.shippopotamus.bloviate.domain.model.FieldLocationStage
-import com.shippopotamus.bloviate.domain.model.FieldNodeSnapshot
 import com.shippopotamus.bloviate.domain.model.FocusedNodeSnapshot
-import com.shippopotamus.bloviate.domain.model.TraversalLocation
 import com.shippopotamus.bloviate.domain.model.WatcherWindowSnapshot
 import com.shippopotamus.bloviate.domain.model.WatchdogExpired
 import com.shippopotamus.bloviate.application.port.BubbleVisibilityTelemetryPort
@@ -99,7 +97,7 @@ import javax.inject.Inject
  * Insertion locates its field in two stages (BLO-239): `findFocus`
  * first, then — only when that yields nothing insertable — a
  * traversal of the active window's tree for the node reporting itself
- * focused and editable ([TraversalFieldLocator]), because some hosts
+ * focused and editable (TraversalFieldLocator), because some hosts
  * (the Muse app) focus a real field `findFocus` never surfaces. The
  * traversal snapshot carries structural flags only, and the located
  * node passes the same password-first validation as a `findFocus`
@@ -131,6 +129,11 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
 
     private var lastPublishedState: FieldFocusState = FieldFocusState.NoEditableFocus
     private var lastKeyboardVisible: Boolean = false
+
+    // The traversal stage of insertion field location (BLO-239):
+    // snapshot, locate, re-walk, and verify live in the component;
+    // this service keeps the findFocus stage and the node blocks.
+    private val traversalFieldAccess = TraversalFieldAccess()
 
     // Notification-shade freeze state (ENC-132): while true, both
     // signals are held at their last published values and nothing new
@@ -282,155 +285,15 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
                     focused.recycle()
                 }
             }
-            return runViaTraversal(root, hostPackageName, block)
+            return traversalFieldAccess.runOnTraversalField(root, hostPackageName, block)
         } finally {
             root.recycle()
         }
     }
 
-    /**
-     * The BLO-239 traversal stage: snapshot the window tree (flags
-     * only, every node recycled as the snapshot is built), let
-     * [TraversalFieldLocator] judge it, then re-walk the live tree to
-     * the located node and run [block] on the real node — snapshots
-     * are evidence, never handles.
-     */
-    private fun runViaTraversal(
-        root: AccessibilityNodeInfo,
-        hostPackageName: String?,
-        block: (AccessibilityNodeInfo) -> FocusedFieldOutcome,
-    ): FieldOperationResult =
-        when (val location = TraversalFieldLocator.locate(snapshotTree(root))) {
-            is TraversalLocation.Located ->
-                if (location.childPath.isEmpty()) {
-                    // The root itself is the field; the caller owns it.
-                    FieldOperationResult(
-                        outcome = block(root),
-                        locatedBy = FieldLocationStage.TRAVERSAL,
-                        hostPackageName = hostPackageName,
-                    )
-                } else {
-                    val node = root.nodeAtPath(location.childPath)
-                    if (node == null) {
-                        // The tree changed under the re-walk; nothing
-                        // safe to act on.
-                        FieldOperationResult(
-                            outcome = FocusedFieldOutcome.NO_EDITABLE_FIELD,
-                            locatedBy = FieldLocationStage.NONE,
-                            hostPackageName = hostPackageName,
-                        )
-                    } else {
-                        try {
-                            FieldOperationResult(
-                                outcome = block(node),
-                                locatedBy = FieldLocationStage.TRAVERSAL,
-                                hostPackageName = hostPackageName,
-                            )
-                        } finally {
-                            node.recycle()
-                        }
-                    }
-                }
-            TraversalLocation.FocusedPassword -> FieldOperationResult(
-                outcome = FocusedFieldOutcome.PASSWORD_FIELD,
-                locatedBy = FieldLocationStage.TRAVERSAL,
-                hostPackageName = hostPackageName,
-            )
-            is TraversalLocation.NotFound -> FieldOperationResult(
-                outcome = FocusedFieldOutcome.NO_EDITABLE_FIELD,
-                locatedBy = FieldLocationStage.NONE,
-                hostPackageName = hostPackageName,
-                census = location.census,
-            )
-        }
-
-    /** Copies [root]'s subtree into a [FieldNodeSnapshot] tree, recycling every node obtained. */
-    private fun snapshotTree(root: AccessibilityNodeInfo): FieldNodeSnapshot =
-        SnapshotTreeBuilder().build(root)
-
-    /**
-     * Re-walks this node to the descendant at [childPath], recycling
-     * every intermediate node obtained. Returns the target node (the
-     * caller recycles it), or null when the tree changed under the
-     * walk. This node itself is never recycled here — the caller owns
-     * it.
-     */
-    private fun AccessibilityNodeInfo.nodeAtPath(childPath: List<Int>): AccessibilityNodeInfo? {
-        var current = this
-        var currentOwned = false
-        for (index in childPath) {
-            val next = try {
-                current.getChild(index)
-            } catch (exception: IllegalStateException) {
-                // A node recycled mid-walk by a concurrent window
-                // change: the tree moved, so there is no target.
-                Log.d(TAG, "traversal re-walk hit a recycled node", exception)
-                null
-            }
-            if (currentOwned) current.recycle()
-            if (next == null) return null
-            current = next
-            currentOwned = true
-        }
-        return current
-    }
-
-    /**
-     * Bounded snapshot walk: at most [MAX_SNAPSHOT_NODES] nodes and
-     * [MAX_SNAPSHOT_DEPTH] levels, so a pathological window tree
-     * cannot stall an insertion. Children beyond the budget are
-     * absent from the snapshot — the locator's census of a truncated
-     * tree still records the nodes it did see.
-     */
-    private class SnapshotTreeBuilder {
-
-        private var remainingNodes: Int = MAX_SNAPSHOT_NODES
-
-        fun build(root: AccessibilityNodeInfo): FieldNodeSnapshot {
-            remainingNodes -= 1
-            return snapshotOf(node = root, depth = 0)
-        }
-
-        private fun snapshotOf(node: AccessibilityNodeInfo, depth: Int): FieldNodeSnapshot =
-            FieldNodeSnapshot(
-                className = node.className?.toString(),
-                isEditable = node.isEditable,
-                isFocused = node.isFocused,
-                isPassword = node.isPassword,
-                children = childrenOf(node, depth),
-            )
-
-        private fun childrenOf(
-            node: AccessibilityNodeInfo,
-            depth: Int,
-        ): List<FieldNodeSnapshot> {
-            if (depth >= MAX_SNAPSHOT_DEPTH || remainingNodes <= 0) return emptyList()
-            val children = ArrayList<FieldNodeSnapshot>(node.childCount)
-            var index = 0
-            while (index < node.childCount && remainingNodes > 0) {
-                val child = node.getChild(index)
-                if (child != null) {
-                    try {
-                        remainingNodes -= 1
-                        children += snapshotOf(child, depth + 1)
-                    } finally {
-                        child.recycle()
-                    }
-                }
-                index += 1
-            }
-            return children
-        }
-
-        private companion object {
-            const val MAX_SNAPSHOT_NODES: Int = 512
-            const val MAX_SNAPSHOT_DEPTH: Int = 64
-        }
-    }
-
-    /** The §5.1 editable rule: framework flag, or an `EditText` class name (WebView/legacy inputs lie). */
+    /** The §5.1 editable rule, owned by [EditableNodeRule] in the domain layer. */
     private fun AccessibilityNodeInfo.isEditableNode(): Boolean =
-        isEditable || className?.toString()?.contains(EDIT_TEXT_MARKER) == true
+        EditableNodeRule.isEditable(isEditable, className?.toString())
 
     private fun publish(state: FieldFocusState) {
         fieldFocusPort.publish(state)
@@ -648,7 +511,6 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
 
     private companion object {
         const val TAG = "FieldWatcher"
-        const val EDIT_TEXT_MARKER = "EditText"
 
         val RELEVANT_EVENT_TYPES: Set<Int> = setOf(
             AccessibilityEvent.TYPE_VIEW_FOCUSED,

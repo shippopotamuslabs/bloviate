@@ -79,13 +79,16 @@ object TraversalFieldLocator {
             walkCapped = capped,
         )
 
-        /** The §5.1 editable rule, mirrored from [FieldFocusEvaluator]. */
+        /** The §5.1 editable rule, owned by [EditableNodeRule]. */
         private fun FieldNodeSnapshot.isEditableNode(): Boolean =
-            isEditable || className?.contains(EDIT_TEXT_MARKER) == true
+            EditableNodeRule.isEditable(isEditable, className)
     }
 
-    /** Bound on nodes visited per walk; insertion stays responsive on any tree. */
-    private const val MAX_VISITED_NODES: Int = 512
-
-    private const val EDIT_TEXT_MARKER: String = "EditText"
+    /**
+     * Bound on nodes visited per walk; insertion stays responsive on
+     * any tree. The production snapshot builder enforces this same
+     * bound (it references this constant) so the two layers cannot
+     * drift apart.
+     */
+    const val MAX_VISITED_NODES: Int = 512
 }

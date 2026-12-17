@@ -7,7 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.shippopotamus.bloviate.data.AndroidBubbleOverlayAccess
 import com.shippopotamus.bloviate.data.BubbleServiceStateHolder
-import com.shippopotamus.bloviate.data.CrashlyticsBubbleTelemetry
+import com.shippopotamus.bloviate.data.CrashlyticsInsertionTelemetry
 import com.shippopotamus.bloviate.data.DataStoreBubbleAppearanceStore
 import com.shippopotamus.bloviate.data.DataStoreBubblePositionStore
 import com.shippopotamus.bloviate.data.DataStoreOnboardingStore
@@ -69,7 +69,7 @@ abstract class BubbleModule {
     /** Insertion-outcome telemetry (BLO-239) behind its narrow application port. */
     @Binds
     abstract fun bindInsertionTelemetryPort(
-        telemetry: CrashlyticsBubbleTelemetry,
+        telemetry: CrashlyticsInsertionTelemetry,
     ): InsertionTelemetryPort
 
     companion object {

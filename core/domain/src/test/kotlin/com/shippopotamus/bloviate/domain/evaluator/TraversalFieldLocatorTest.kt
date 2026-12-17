@@ -197,6 +197,21 @@ class TraversalFieldLocatorTest {
         )
     }
 
+    @Test
+    fun `a tree beyond the walk bound is capped and the census says so`() {
+        val wideTree = node(
+            className = "android.widget.FrameLayout",
+            children = List(600) { node(className = "android.widget.TextView") },
+        )
+
+        val location = TraversalFieldLocator.locate(wideTree)
+
+        val notFound = location as TraversalLocation.NotFound
+        assertEquals(TraversalFieldLocator.MAX_VISITED_NODES, notFound.census.totalNodeCount)
+        assertTrue(notFound.census.walkCapped)
+        assertTrue(notFound.census.describeForLog().contains("walk capped"))
+    }
+
     private fun node(
         className: String?,
         isEditable: Boolean = false,

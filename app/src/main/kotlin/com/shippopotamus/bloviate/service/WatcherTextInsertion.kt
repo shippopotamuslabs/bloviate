@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.PersistableBundle
 import android.util.Log
 import com.shippopotamus.bloviate.domain.model.FieldLocationStage
+import com.shippopotamus.bloviate.domain.model.InsertionOutcomeEvent
 import com.shippopotamus.bloviate.domain.model.InsertionResult
 import com.shippopotamus.bloviate.application.port.InsertionTelemetryPort
 import com.shippopotamus.bloviate.application.port.TextInsertionPort
@@ -75,28 +76,43 @@ class WatcherTextInsertion(
         val operator = bridge.currentOperator()
         if (operator == null) {
             val refused = InsertionResult.Refused(InsertionResult.Refused.Reason.WATCHER_UNAVAILABLE)
-            recordOutcome(refused, operation = null)
+            recordOutcome(SettledAttempt(result = refused, operation = null))
             return@withContext refused
         }
-        val (result, operation) = insertViaOperator(operator, text)
-        recordOutcome(result, operation)
-        result
+        val attempt = insertViaOperator(operator, text)
+        recordOutcome(attempt)
+        attempt.result
     }
 
     /** The BLO-239 telemetry event for one attempt, from the operation that settled it. */
-    private fun recordOutcome(result: InsertionResult, operation: FieldOperationResult?) {
+    private fun recordOutcome(attempt: SettledAttempt) {
         insertionTelemetry.recordInsertionOutcome(
-            result = result,
-            locatedBy = operation?.locatedBy ?: FieldLocationStage.NONE,
-            hostPackageName = operation?.hostPackageName,
-            census = operation?.census,
+            InsertionOutcomeEvent(
+                result = attempt.result,
+                locatedBy = attempt.operation?.locatedBy ?: FieldLocationStage.NONE,
+                hostPackageName = attempt.operation?.hostPackageName,
+                census = attempt.operation?.census,
+            ),
         )
     }
+
+    /**
+     * A settled insertion attempt: the [InsertionResult] the caller
+     * sees, plus the field-location report of the operation that
+     * settled it. [operation] is null when no operation produced a
+     * report — the clipboard was unavailable, or the settling
+     * operation threw before reporting — and telemetry then records
+     * the attempt with stage NONE and no census.
+     */
+    private data class SettledAttempt(
+        val result: InsertionResult,
+        val operation: FieldOperationResult?,
+    )
 
     private suspend fun insertViaOperator(
         operator: FocusedFieldOperator,
         text: String,
-    ): Pair<InsertionResult, FieldOperationResult?> {
+    ): SettledAttempt {
         val splice = try {
             operator.spliceIntoFocusedField(text)
         } catch (exception: CancellationException) {
@@ -106,12 +122,18 @@ class WatcherTextInsertion(
             return pasteFallback(operator, text)
         }
         return when (splice.outcome) {
-            FocusedFieldOutcome.COMPLETED ->
-                InsertionResult.Inserted(InsertionResult.Inserted.Method.SET_TEXT_SPLICE) to splice
-            FocusedFieldOutcome.PASSWORD_FIELD ->
-                InsertionResult.Refused(InsertionResult.Refused.Reason.PASSWORD_FIELD) to splice
-            FocusedFieldOutcome.NO_EDITABLE_FIELD ->
-                leaveTranscriptForLostFocus(text) to splice
+            FocusedFieldOutcome.COMPLETED -> SettledAttempt(
+                result = InsertionResult.Inserted(InsertionResult.Inserted.Method.SET_TEXT_SPLICE),
+                operation = splice,
+            )
+            FocusedFieldOutcome.PASSWORD_FIELD -> SettledAttempt(
+                result = InsertionResult.Refused(InsertionResult.Refused.Reason.PASSWORD_FIELD),
+                operation = splice,
+            )
+            FocusedFieldOutcome.NO_EDITABLE_FIELD -> SettledAttempt(
+                result = leaveTranscriptForLostFocus(text),
+                operation = splice,
+            )
             FocusedFieldOutcome.ACTION_UNSUPPORTED,
             FocusedFieldOutcome.FAILED,
             -> pasteFallback(operator, text)
@@ -147,9 +169,12 @@ class WatcherTextInsertion(
     private suspend fun pasteFallback(
         operator: FocusedFieldOperator,
         text: String,
-    ): Pair<InsertionResult, FieldOperationResult?> {
+    ): SettledAttempt {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
-            ?: return InsertionResult.Failed("ClipboardManager unavailable") to null
+            ?: return SettledAttempt(
+                result = InsertionResult.Failed("ClipboardManager unavailable"),
+                operation = null,
+            )
         val snapshot = readSnapshot(clipboard)
         return try {
             clipboard.setPrimaryClip(sensitiveTranscriptClip(text))
@@ -158,21 +183,33 @@ class WatcherTextInsertion(
                 FocusedFieldOutcome.COMPLETED -> {
                     delay(restoreDelayMs)
                     restoreClipboard(clipboard, snapshot)
-                    InsertionResult.Inserted(InsertionResult.Inserted.Method.PASTE) to paste
+                    SettledAttempt(
+                        result = InsertionResult.Inserted(InsertionResult.Inserted.Method.PASTE),
+                        operation = paste,
+                    )
                 }
                 FocusedFieldOutcome.PASSWORD_FIELD -> {
                     restoreClipboard(clipboard, snapshot)
-                    InsertionResult.Refused(InsertionResult.Refused.Reason.PASSWORD_FIELD) to paste
+                    SettledAttempt(
+                        result = InsertionResult.Refused(InsertionResult.Refused.Reason.PASSWORD_FIELD),
+                        operation = paste,
+                    )
                 }
                 FocusedFieldOutcome.NO_EDITABLE_FIELD -> {
                     leaveTranscript("paste found no editable field")
-                    InsertionResult.Refused(InsertionResult.Refused.Reason.NO_EDITABLE_FIELD) to paste
+                    SettledAttempt(
+                        result = InsertionResult.Refused(InsertionResult.Refused.Reason.NO_EDITABLE_FIELD),
+                        operation = paste,
+                    )
                 }
                 FocusedFieldOutcome.ACTION_UNSUPPORTED,
                 FocusedFieldOutcome.FAILED,
                 -> {
                     leaveTranscript("ACTION_PASTE reported ${paste.outcome}")
-                    InsertionResult.Failed("ACTION_PASTE reported ${paste.outcome}") to paste
+                    SettledAttempt(
+                        result = InsertionResult.Failed("ACTION_PASTE reported ${paste.outcome}"),
+                        operation = paste,
+                    )
                 }
             }
         } catch (exception: CancellationException) {
@@ -180,7 +217,10 @@ class WatcherTextInsertion(
             throw exception
         } catch (exception: Exception) {
             restoreClipboard(clipboard, snapshot)
-            InsertionResult.Failed("Insertion threw ${exception.javaClass.simpleName}") to null
+            SettledAttempt(
+                result = InsertionResult.Failed("Insertion threw ${exception.javaClass.simpleName}"),
+                operation = null,
+            )
         }
     }
 

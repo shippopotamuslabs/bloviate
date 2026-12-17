@@ -1,8 +1,6 @@
 package com.shippopotamus.bloviate.application.port
 
-import com.shippopotamus.bloviate.domain.model.FieldLocationStage
-import com.shippopotamus.bloviate.domain.model.InsertionResult
-import com.shippopotamus.bloviate.domain.model.WindowNodeCensus
+import com.shippopotamus.bloviate.domain.model.InsertionOutcomeEvent
 
 /**
  * Records insertion outcomes for off-device diagnosis (BLO-239).
@@ -13,24 +11,15 @@ import com.shippopotamus.bloviate.domain.model.WindowNodeCensus
  * to the clipboard) left no record at all. This port makes every
  * insertion attempt an uploadable event.
  *
- * Privacy: outcome kinds, stage names, package names, and a node
- * census of class names and structural flags only — never field
- * content or transcript text. A password field's package is
- * suppressed at the boundary, as on the BLO-236 ports.
+ * Privacy: the event carries outcome kinds, stage names, package
+ * names, and a node census of class names and structural flags only —
+ * never field content or transcript text. A password field's package
+ * is suppressed at the boundary, as on the BLO-236 ports.
  *
  * Every method must never throw: behavior outranks telemetry, always.
  */
 interface InsertionTelemetryPort {
 
-    /**
-     * One insertion attempt settled. [locatedBy] says which lookup
-     * stage found the field the attempt acted on; [census] carries
-     * what the traversal saw when no stage could find a field.
-     */
-    fun recordInsertionOutcome(
-        result: InsertionResult,
-        locatedBy: FieldLocationStage,
-        hostPackageName: String?,
-        census: WindowNodeCensus?,
-    )
+    /** One insertion attempt settled; see [InsertionOutcomeEvent] for what rides along. */
+    fun recordInsertionOutcome(event: InsertionOutcomeEvent)
 }
