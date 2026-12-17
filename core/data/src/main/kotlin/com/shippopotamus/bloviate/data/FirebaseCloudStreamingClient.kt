@@ -2,7 +2,7 @@ package com.shippopotamus.bloviate.data
 
 import android.util.Log
 import com.shippopotamus.bloviate.application.port.AuthSessionPort
-import com.shippopotamus.bloviate.application.port.BubbleTelemetryPort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionTelemetryPort
 import com.shippopotamus.bloviate.application.port.CloudStreamingPort
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionOutcome
 import com.shippopotamus.bloviate.application.port.DictionaryPort
@@ -41,7 +41,7 @@ class FirebaseCloudStreamingClient @Inject constructor(
     private val gateway: CloudStreamingGateway,
     private val auth: AuthSessionPort,
     private val dictionary: DictionaryPort,
-    private val telemetry: BubbleTelemetryPort,
+    private val telemetry: CloudTranscriptionTelemetryPort,
     private val scope: CoroutineScope,
 ) : CloudStreamingPort {
 

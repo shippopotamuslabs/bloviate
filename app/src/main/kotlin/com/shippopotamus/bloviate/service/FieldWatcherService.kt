@@ -17,7 +17,8 @@ import com.shippopotamus.bloviate.domain.evaluator.TextSplicer
 import com.shippopotamus.bloviate.domain.model.FieldFocusState
 import com.shippopotamus.bloviate.domain.model.FocusedNodeSnapshot
 import com.shippopotamus.bloviate.domain.model.WatcherWindowSnapshot
-import com.shippopotamus.bloviate.application.port.BubbleTelemetryPort
+import com.shippopotamus.bloviate.domain.model.WatchdogExpired
+import com.shippopotamus.bloviate.application.port.BubbleVisibilityTelemetryPort
 import com.shippopotamus.bloviate.application.port.FieldFocusPort
 import com.shippopotamus.bloviate.application.port.KeyboardVisibilityPort
 import com.shippopotamus.bloviate.application.port.ShadePresencePort
@@ -111,7 +112,7 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
     lateinit var watcherConnectionPort: WatcherConnectionPort
 
     @Inject
-    lateinit var bubbleTelemetry: BubbleTelemetryPort
+    lateinit var bubbleTelemetry: BubbleVisibilityTelemetryPort
 
     @Inject
     lateinit var insertionBridge: FieldWatcherBridge
@@ -386,15 +387,17 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
                 "(window types: ${windows.typeCensus()})",
         )
         // BLO-236: an arm that expires unconverged is the diagnosable
-        // no-show moment — it leaves the device as a Crashlytics
-        // non-fatal carrying the stuck signals and the census.
+        // no-show moment — it leaves the device as telemetry keys and
+        // a log line carrying the stuck signals and the census.
         if (reason == KeyboardWatchdogPolicy.StopReason.EXPIRED) {
             bubbleTelemetry.recordWatchdogExpired(
-                focusState = lastPublishedState,
-                keyboardVisible = lastKeyboardVisible,
-                windowCensus = windows.typeCensus(),
-                mirrored = wasMirrored,
-                polls = watchdogPolls,
+                WatchdogExpired(
+                    focusState = lastPublishedState,
+                    keyboardVisible = lastKeyboardVisible,
+                    windowCensus = windows.typeCensus(),
+                    mirrored = wasMirrored,
+                    polls = watchdogPolls,
+                ),
             )
         }
     }
@@ -511,12 +514,6 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
             isPassword = isPassword,
             className = className?.toString(),
         )
-
-    private fun FieldFocusState.describeForLog(): String = when (this) {
-        FieldFocusState.NoEditableFocus -> "NoEditableFocus"
-        is FieldFocusState.EditableFocus -> "EditableFocus(package=$packageName)"
-        is FieldFocusState.PasswordFocus -> "PasswordFocus(package=$packageName)"
-    }
 
     private companion object {
         const val TAG = "FieldWatcher"

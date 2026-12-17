@@ -4,7 +4,7 @@ import android.util.Log
 import com.shippopotamus.bloviate.domain.model.DictationEngine
 import com.shippopotamus.bloviate.domain.model.EffectiveEngineResolver
 import com.shippopotamus.bloviate.domain.model.ProcessingMode
-import com.shippopotamus.bloviate.application.port.BubbleTelemetryPort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionTelemetryPort
 import com.shippopotamus.bloviate.application.port.EnginePreferencePort
 import com.shippopotamus.bloviate.application.port.ModelStorePort
 import com.shippopotamus.bloviate.application.port.ParakeetModelStorePort
@@ -51,7 +51,7 @@ class SelectingTranscriptionEngine @Inject constructor(
     private val modePreference: ProcessingModePreferencePort,
     private val whisperStore: ModelStorePort,
     private val parakeetStore: ParakeetModelStorePort,
-    private val telemetry: BubbleTelemetryPort,
+    private val telemetry: CloudTranscriptionTelemetryPort,
 ) : TranscriptionEngine {
 
     override val mode: ProcessingMode

@@ -2,39 +2,50 @@ package com.shippopotamus.bloviate.data
 
 import android.util.Log
 import com.google.firebase.crashlytics.FirebaseCrashlytics
-import com.shippopotamus.bloviate.application.port.BubbleTelemetryPort
+import com.shippopotamus.bloviate.application.port.BubbleVisibilityTelemetryPort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionTelemetryPort
+import com.shippopotamus.bloviate.domain.model.BubbleVisibilityCommand
 import com.shippopotamus.bloviate.domain.model.BubbleVisibilitySnapshot
 import com.shippopotamus.bloviate.domain.model.FieldFocusState
+import com.shippopotamus.bloviate.domain.model.WatchdogExpired
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** A keyboard watchdog arm expired with the signals still unconverged (BLO-236). */
-class BubbleWatchdogExpiredException(message: String) : Exception(message)
-
-/** A cloud streaming session settled as unavailable (BLO-236). */
+/** A cloud streaming session settled as unavailable for an unexpected reason (BLO-236). */
 class CloudStreamUnavailableException(val reason: String) :
     Exception("cloud stream unavailable: $reason")
 
 /**
- * [BubbleTelemetryPort] over Firebase Crashlytics (BLO-236), in the
+ * The BLO-236 telemetry ports over Firebase Crashlytics, in the
  * [CrashlyticsStyleTelemetry] pattern (BLO-167): transitions land as
- * log lines plus custom keys, and the two diagnosable failure moments —
- * a watchdog arm expiring unconverged and a cloud stream dying — are
- * reported as non-fatals so they are visible in Crashlytics without
- * adb. Enum states, package names, and reason codes only: never field
- * content, transcripts, or audio. Everything is fail-safe: a missing
- * FirebaseApp in odd runtimes degrades to the local [Log] line only.
- * There is no JVM seam for the Crashlytics static surface.
+ * log lines plus custom keys, and an unexpected cloud-stream death is
+ * reported as a non-fatal so it is visible in Crashlytics without adb.
+ * Expected, recovered conditions — watchdog expiry, a stream death the
+ * fallback chain absorbs, the fallback itself — are keys and log lines
+ * only, so they cannot flood Crashlytics and mask real failures.
+ *
+ * Privacy: enum states, package names, and reason codes only — never
+ * field content, transcripts, or audio — and a **password field's
+ * package is suppressed**: which app a password was typed into never
+ * leaves the device.
+ *
+ * Everything is fail-safe: [failSafe] catches [Throwable], so a
+ * telemetry failure (including an [Error] from the Crashlytics
+ * surface) degrades to the local [Log] line and can never strand the
+ * behavior the event was riding along with. There is no JVM seam for
+ * the Crashlytics static surface.
  */
 @Singleton
-class CrashlyticsBubbleTelemetry @Inject constructor() : BubbleTelemetryPort {
+class CrashlyticsBubbleTelemetry @Inject constructor() :
+    BubbleVisibilityTelemetryPort,
+    CloudTranscriptionTelemetryPort {
 
     override fun recordFocusTransition(state: FieldFocusState) {
         failSafe("focus") {
             val crashlytics = FirebaseCrashlytics.getInstance()
-            crashlytics.setCustomKey(KEY_FOCUS_KIND, state.kindName())
-            state.packageNameOrNull()?.let { crashlytics.setCustomKey(KEY_FOCUS_PACKAGE, it) }
-            crashlytics.log("bubble focus -> ${state.describe()}")
+            crashlytics.setCustomKey(KEY_FOCUS_KIND, state.kindName)
+            crashlytics.setCustomKey(KEY_FOCUS_PACKAGE, state.telemetryPackage())
+            crashlytics.log("bubble focus -> ${state.telemetryDescribe()}")
         }
     }
 
@@ -46,45 +57,40 @@ class CrashlyticsBubbleTelemetry @Inject constructor() : BubbleTelemetryPort {
         }
     }
 
-    override fun recordVisibilityCommand(command: String, snapshot: BubbleVisibilitySnapshot) {
+    override fun recordVisibilityCommand(
+        command: BubbleVisibilityCommand,
+        snapshot: BubbleVisibilitySnapshot,
+        windowVisible: Boolean,
+    ) {
         failSafe("command") {
             val crashlytics = FirebaseCrashlytics.getInstance()
-            crashlytics.setCustomKey(KEY_FOCUS_KIND, snapshot.focusKind)
-            snapshot.focusPackage?.let { crashlytics.setCustomKey(KEY_FOCUS_PACKAGE, it) }
+            crashlytics.setCustomKey(KEY_FOCUS_KIND, snapshot.focusState.kindName)
+            crashlytics.setCustomKey(KEY_FOCUS_PACKAGE, snapshot.focusState.telemetryPackage())
             crashlytics.setCustomKey(KEY_KEYBOARD_VISIBLE, snapshot.keyboardVisible)
             crashlytics.setCustomKey(KEY_BAR_ACTIVE, snapshot.barActive)
             crashlytics.setCustomKey(KEY_DISMISSED, snapshot.dismissedThisFieldSession)
             crashlytics.setCustomKey(KEY_BUBBLE_VISIBLE, snapshot.bubbleVisible)
+            crashlytics.setCustomKey(KEY_WINDOW_VISIBLE, windowVisible)
             crashlytics.log(
-                "bubble command=$command focus=${snapshot.focusKind}" +
+                "bubble command=$command focus=${snapshot.focusState.kindName}" +
                     " keyboardVisible=${snapshot.keyboardVisible} barActive=${snapshot.barActive}" +
-                    " dismissed=${snapshot.dismissedThisFieldSession} bubbleVisible=${snapshot.bubbleVisible}",
+                    " dismissed=${snapshot.dismissedThisFieldSession} bubbleVisible=${snapshot.bubbleVisible}" +
+                    " windowVisible=$windowVisible",
             )
         }
     }
 
-    override fun recordWatchdogExpired(
-        focusState: FieldFocusState,
-        keyboardVisible: Boolean,
-        windowCensus: String,
-        mirrored: Boolean,
-        polls: Int,
-    ) {
+    override fun recordWatchdogExpired(event: WatchdogExpired) {
         failSafe("watchdog-expired") {
             val crashlytics = FirebaseCrashlytics.getInstance()
-            crashlytics.setCustomKey(KEY_FOCUS_KIND, focusState.kindName())
-            focusState.packageNameOrNull()?.let { crashlytics.setCustomKey(KEY_FOCUS_PACKAGE, it) }
-            crashlytics.setCustomKey(KEY_KEYBOARD_VISIBLE, keyboardVisible)
-            crashlytics.setCustomKey(KEY_WATCHDOG_MIRRORED, mirrored)
+            crashlytics.setCustomKey(KEY_FOCUS_KIND, event.focusState.kindName)
+            crashlytics.setCustomKey(KEY_FOCUS_PACKAGE, event.focusState.telemetryPackage())
+            crashlytics.setCustomKey(KEY_KEYBOARD_VISIBLE, event.keyboardVisible)
+            crashlytics.setCustomKey(KEY_WATCHDOG_MIRRORED, event.mirrored)
             crashlytics.log(
-                "bubble watchdog expired focus=${focusState.describe()} keyboardVisible=$keyboardVisible" +
-                    " mirrored=$mirrored polls=$polls (window types: $windowCensus)",
-            )
-            crashlytics.recordException(
-                BubbleWatchdogExpiredException(
-                    "focus=${focusState.describe()} keyboardVisible=$keyboardVisible" +
-                        " mirrored=$mirrored polls=$polls windowTypes=$windowCensus",
-                ),
+                "bubble watchdog expired focus=${event.focusState.telemetryDescribe()}" +
+                    " keyboardVisible=${event.keyboardVisible} mirrored=${event.mirrored}" +
+                    " polls=${event.polls} (window types: ${event.windowCensus})",
             )
         }
     }
@@ -94,7 +100,13 @@ class CrashlyticsBubbleTelemetry @Inject constructor() : BubbleTelemetryPort {
             val crashlytics = FirebaseCrashlytics.getInstance()
             crashlytics.setCustomKey(KEY_STREAM_REASON, reason)
             crashlytics.log("cloud stream unavailable reason=$reason")
-            crashlytics.recordException(CloudStreamUnavailableException(reason))
+            // Only an unexpected death is a non-fatal: the expected
+            // codes are the ones the fallback chain recovers from by
+            // design, and recording every recovered dictation would
+            // flood Crashlytics and mask real failures.
+            if (reason !in EXPECTED_STREAM_REASONS) {
+                crashlytics.recordException(CloudStreamUnavailableException(reason))
+            }
         }
     }
 
@@ -102,36 +114,33 @@ class CrashlyticsBubbleTelemetry @Inject constructor() : BubbleTelemetryPort {
         failSafe("cloud-fallback") {
             val crashlytics = FirebaseCrashlytics.getInstance()
             crashlytics.setCustomKey(KEY_FALLBACK_REASON, reason)
-            crashlytics.log("cloud transcription fell back to on-device reason=$reason")
-            if (cause != null) crashlytics.recordException(cause)
+            crashlytics.log(
+                "cloud transcription fell back to on-device reason=$reason" +
+                    (cause?.let { " cause=${it.javaClass.simpleName}" } ?: ""),
+            )
         }
     }
+
+    /**
+     * The package as telemetry may carry it: empty when no field is
+     * focused (which also clears a stale key from an earlier field
+     * session), and empty for a password field — kind only, so which
+     * app a password was typed into never leaves the device.
+     */
+    private fun FieldFocusState.telemetryPackage(): String =
+        if (this is FieldFocusState.PasswordFocus) "" else packageNameOrNull ?: ""
+
+    /** [describeForLog] with the password package suppressed, per [telemetryPackage]. */
+    private fun FieldFocusState.telemetryDescribe(): String =
+        if (this is FieldFocusState.PasswordFocus) kindName else describeForLog()
 
     /** Telemetry never throws into behavior: a failure degrades to a local log line. */
     private inline fun failSafe(event: String, block: () -> Unit) {
         try {
             block()
-        } catch (exception: Exception) {
-            Log.d(TAG, "bubble telemetry dropped event=$event", exception)
+        } catch (throwable: Throwable) {
+            Log.d(TAG, "bubble telemetry dropped event=$event", throwable)
         }
-    }
-
-    private fun FieldFocusState.kindName(): String = when (this) {
-        FieldFocusState.NoEditableFocus -> "NoEditableFocus"
-        is FieldFocusState.EditableFocus -> "EditableFocus"
-        is FieldFocusState.PasswordFocus -> "PasswordFocus"
-    }
-
-    private fun FieldFocusState.packageNameOrNull(): String? = when (this) {
-        is FieldFocusState.EditableFocus -> packageName
-        is FieldFocusState.PasswordFocus -> packageName
-        FieldFocusState.NoEditableFocus -> null
-    }
-
-    private fun FieldFocusState.describe(): String = when (this) {
-        FieldFocusState.NoEditableFocus -> "NoEditableFocus"
-        is FieldFocusState.EditableFocus -> "EditableFocus(package=$packageName)"
-        is FieldFocusState.PasswordFocus -> "PasswordFocus(package=$packageName)"
     }
 
     private companion object {
@@ -142,8 +151,20 @@ class CrashlyticsBubbleTelemetry @Inject constructor() : BubbleTelemetryPort {
         const val KEY_BAR_ACTIVE: String = "bubble_bar_active"
         const val KEY_DISMISSED: String = "bubble_dismissed"
         const val KEY_BUBBLE_VISIBLE: String = "bubble_visible"
+        const val KEY_WINDOW_VISIBLE: String = "bubble_window_visible"
         const val KEY_WATCHDOG_MIRRORED: String = "bubble_watchdog_mirrored"
         const val KEY_STREAM_REASON: String = "cloud_stream_death_reason"
         const val KEY_FALLBACK_REASON: String = "cloud_fallback_reason"
+
+        /**
+         * Stream-death reasons the fallback chain recovers from by
+         * design: no signed-in user, cloud not configured for this
+         * build, the relay too slow to go live (BLO-237's cold-start
+         * budget), and a stream replaced by a newer one (internal
+         * bookkeeping, not a failure). Keys and a log line carry them;
+         * a non-fatal is reserved for reasons outside this set.
+         */
+        val EXPECTED_STREAM_REASONS: Set<String> =
+            setOf("no-auth", "cloud-unconfigured", "relay-slow", "stream-replaced")
     }
 }

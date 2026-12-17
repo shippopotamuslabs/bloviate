@@ -357,10 +357,9 @@ class BubbleVisibilityReducerTest {
 
         val snapshot = reducer.snapshot()
 
-        // BLO-236: telemetry keys ride this snapshot — kind names and
-        // the host package only, never content.
-        assertEquals("EditableFocus", snapshot.focusKind)
-        assertEquals(PACKAGE_A, snapshot.focusPackage)
+        // BLO-236: telemetry keys ride this snapshot — the focus state
+        // itself (kind and package derive from the type), never content.
+        assertEquals(FieldFocusState.EditableFocus(PACKAGE_A), snapshot.focusState)
         assertTrue(snapshot.keyboardVisible)
         assertFalse(snapshot.barActive)
         assertFalse(snapshot.dismissedThisFieldSession)
@@ -371,8 +370,7 @@ class BubbleVisibilityReducerTest {
     fun `snapshot of a fresh machine is the no-focus resting state`() {
         val snapshot = reducer.snapshot()
 
-        assertEquals("NoEditableFocus", snapshot.focusKind)
-        assertNull(snapshot.focusPackage)
+        assertEquals(FieldFocusState.NoEditableFocus, snapshot.focusState)
         assertFalse(snapshot.keyboardVisible)
         assertFalse(snapshot.bubbleVisible)
     }

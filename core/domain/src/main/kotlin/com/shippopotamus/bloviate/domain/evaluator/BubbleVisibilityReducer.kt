@@ -155,32 +155,17 @@ class BubbleVisibilityReducer @Inject constructor() {
      * appearing (or never hiding) resolves to the exact stuck signal
      * from this line alone.
      */
-    fun describeStateForLog(): String {
-        val focus = when (val focusState = lastFocusState) {
-            FieldFocusState.NoEditableFocus -> "NoEditableFocus"
-            is FieldFocusState.EditableFocus -> "EditableFocus(${focusState.packageName})"
-            is FieldFocusState.PasswordFocus -> "PasswordFocus(${focusState.packageName})"
-        }
-        return "focus=$focus keyboardVisible=$keyboardVisible barActive=$barActive " +
+    fun describeStateForLog(): String =
+        "focus=${lastFocusState.describeForLog()} keyboardVisible=$keyboardVisible barActive=$barActive " +
             "dismissedThisFieldSession=$dismissedThisFieldSession bubbleVisible=$bubbleVisible"
-    }
 
     /**
      * The machine's inputs and belief in field form (BLO-236): the
      * structured twin of [describeStateForLog], for telemetry custom
-     * keys. Enum-state names and the host package only.
+     * keys. The focus signal rides as the state itself.
      */
     fun snapshot(): BubbleVisibilitySnapshot = BubbleVisibilitySnapshot(
-        focusKind = when (lastFocusState) {
-            FieldFocusState.NoEditableFocus -> "NoEditableFocus"
-            is FieldFocusState.EditableFocus -> "EditableFocus"
-            is FieldFocusState.PasswordFocus -> "PasswordFocus"
-        },
-        focusPackage = when (val state = lastFocusState) {
-            is FieldFocusState.EditableFocus -> state.packageName
-            is FieldFocusState.PasswordFocus -> state.packageName
-            FieldFocusState.NoEditableFocus -> null
-        },
+        focusState = lastFocusState,
         keyboardVisible = keyboardVisible,
         barActive = barActive,
         dismissedThisFieldSession = dismissedThisFieldSession,

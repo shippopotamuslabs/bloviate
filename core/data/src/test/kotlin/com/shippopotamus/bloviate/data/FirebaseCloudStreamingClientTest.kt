@@ -4,7 +4,7 @@ import com.shippopotamus.bloviate.application.port.AuthState
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionOutcome
 import com.shippopotamus.bloviate.domain.model.PersonalDictionary
 import com.shippopotamus.bloviate.testing.FakeAuthSession
-import com.shippopotamus.bloviate.testing.FakeBubbleTelemetryPort
+import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionTelemetryPort
 import com.shippopotamus.bloviate.testing.FakeDictionaryPort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.runCurrent
@@ -71,7 +71,7 @@ class FirebaseCloudStreamingClientTest {
         ),
     )
 
-    private val telemetry = FakeBubbleTelemetryPort()
+    private val telemetry = FakeCloudTranscriptionTelemetryPort()
 
     private fun clientIn(scope: CoroutineScope): FirebaseCloudStreamingClient =
         FirebaseCloudStreamingClient(gateway, auth, dictionary, telemetry, scope)
