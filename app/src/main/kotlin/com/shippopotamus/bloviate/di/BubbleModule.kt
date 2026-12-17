@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.shippopotamus.bloviate.data.AndroidBubbleOverlayAccess
 import com.shippopotamus.bloviate.data.BubbleServiceStateHolder
+import com.shippopotamus.bloviate.data.CrashlyticsBubbleTelemetry
 import com.shippopotamus.bloviate.data.DataStoreBubbleAppearanceStore
 import com.shippopotamus.bloviate.data.DataStoreBubblePositionStore
 import com.shippopotamus.bloviate.data.DataStoreOnboardingStore
@@ -16,6 +17,7 @@ import com.shippopotamus.bloviate.application.port.BubbleOverlayAccessPort
 import com.shippopotamus.bloviate.application.port.BubblePositionPort
 import com.shippopotamus.bloviate.application.port.BubbleServiceStarterPort
 import com.shippopotamus.bloviate.application.port.BubbleServiceStatePort
+import com.shippopotamus.bloviate.application.port.InsertionTelemetryPort
 import com.shippopotamus.bloviate.application.port.OnboardingPort
 import com.shippopotamus.bloviate.application.port.ResidentPresencePort
 import com.shippopotamus.bloviate.application.port.TextInsertionPort
@@ -64,6 +66,12 @@ abstract class BubbleModule {
     @Binds
     abstract fun bindTranscriptSinkPort(sink: InsertionTranscriptSink): TranscriptSinkPort
 
+    /** Insertion-outcome telemetry (BLO-239) behind its narrow application port. */
+    @Binds
+    abstract fun bindInsertionTelemetryPort(
+        telemetry: CrashlyticsBubbleTelemetry,
+    ): InsertionTelemetryPort
+
     companion object {
 
         /** Paste-first insertion (ENC-62); parameterized, so provided rather than bound. */
@@ -72,7 +80,12 @@ abstract class BubbleModule {
         fun provideTextInsertionPort(
             bridge: FieldWatcherBridge,
             @ApplicationContext context: Context,
-        ): TextInsertionPort = WatcherTextInsertion(bridge = bridge, context = context)
+            insertionTelemetry: InsertionTelemetryPort,
+        ): TextInsertionPort = WatcherTextInsertion(
+            bridge = bridge,
+            context = context,
+            insertionTelemetry = insertionTelemetry,
+        )
 
         @Provides
         @Singleton
