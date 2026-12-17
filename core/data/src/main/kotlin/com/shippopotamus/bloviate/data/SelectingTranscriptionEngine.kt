@@ -4,6 +4,7 @@ import android.util.Log
 import com.shippopotamus.bloviate.domain.model.DictationEngine
 import com.shippopotamus.bloviate.domain.model.EffectiveEngineResolver
 import com.shippopotamus.bloviate.domain.model.ProcessingMode
+import com.shippopotamus.bloviate.application.port.BubbleTelemetryPort
 import com.shippopotamus.bloviate.application.port.EnginePreferencePort
 import com.shippopotamus.bloviate.application.port.ModelStorePort
 import com.shippopotamus.bloviate.application.port.ParakeetModelStorePort
@@ -50,6 +51,7 @@ class SelectingTranscriptionEngine @Inject constructor(
     private val modePreference: ProcessingModePreferencePort,
     private val whisperStore: ModelStorePort,
     private val parakeetStore: ParakeetModelStorePort,
+    private val telemetry: BubbleTelemetryPort,
 ) : TranscriptionEngine {
 
     override val mode: ProcessingMode
@@ -87,6 +89,10 @@ class SelectingTranscriptionEngine @Inject constructor(
         } catch (exception: CloudTranscriptionUnavailableException) {
             if (!hasReadyLocalModel()) throw exception
             Log.d(TAG, "cloud transcribe fell back to on-device reason=${exception.reason}")
+            // BLO-236: the fallback also leaves the device — a slow
+            // dictation's cause (cloud died, local ran) is diagnosable
+            // without adb. Fail-safe by contract; never throws here.
+            telemetry.recordCloudFallback(exception.reason, exception)
             selected().transcribe(samples)
         }
     }

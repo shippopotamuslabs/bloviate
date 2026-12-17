@@ -1,6 +1,7 @@
 package com.shippopotamus.bloviate.domain.evaluator
 
 import com.shippopotamus.bloviate.domain.model.BubbleVisibilityCommand
+import com.shippopotamus.bloviate.domain.model.BubbleVisibilitySnapshot
 import com.shippopotamus.bloviate.domain.model.FieldFocusState
 import javax.inject.Inject
 
@@ -163,6 +164,28 @@ class BubbleVisibilityReducer @Inject constructor() {
         return "focus=$focus keyboardVisible=$keyboardVisible barActive=$barActive " +
             "dismissedThisFieldSession=$dismissedThisFieldSession bubbleVisible=$bubbleVisible"
     }
+
+    /**
+     * The machine's inputs and belief in field form (BLO-236): the
+     * structured twin of [describeStateForLog], for telemetry custom
+     * keys. Enum-state names and the host package only.
+     */
+    fun snapshot(): BubbleVisibilitySnapshot = BubbleVisibilitySnapshot(
+        focusKind = when (lastFocusState) {
+            FieldFocusState.NoEditableFocus -> "NoEditableFocus"
+            is FieldFocusState.EditableFocus -> "EditableFocus"
+            is FieldFocusState.PasswordFocus -> "PasswordFocus"
+        },
+        focusPackage = when (val state = lastFocusState) {
+            is FieldFocusState.EditableFocus -> state.packageName
+            is FieldFocusState.PasswordFocus -> state.packageName
+            FieldFocusState.NoEditableFocus -> null
+        },
+        keyboardVisible = keyboardVisible,
+        barActive = barActive,
+        dismissedThisFieldSession = dismissedThisFieldSession,
+        bubbleVisible = bubbleVisible,
+    )
 
     /** Forget visibility, dismissal, and both signal states; called when the owning service is destroyed. */
     fun reset() {

@@ -4,6 +4,7 @@ import com.shippopotamus.bloviate.domain.model.DictationEngine
 import com.shippopotamus.bloviate.domain.model.ModelState
 import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionOutcome
+import com.shippopotamus.bloviate.testing.FakeBubbleTelemetryPort
 import com.shippopotamus.bloviate.testing.FakeCloudStreamingPort
 import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionPort
 import com.shippopotamus.bloviate.testing.FakeDictionaryPort
@@ -48,6 +49,8 @@ class SelectingTranscriptionEngineTest {
         MetaCloudTranscriptionEngine(fakeCloudPort, FakeCloudStreamingPort(), FakeDictionaryPort())
     private val fakeModePreference = FakeProcessingModePreferencePort()
 
+    private val fakeTelemetry = FakeBubbleTelemetryPort()
+
     private val selector = SelectingTranscriptionEngine(
         whisperEngine,
         parakeetEngine,
@@ -56,6 +59,7 @@ class SelectingTranscriptionEngineTest {
         fakeModePreference,
         fakeWhisperStore,
         fakeParakeetStore,
+        fakeTelemetry,
     )
 
     @Test
@@ -193,6 +197,8 @@ class SelectingTranscriptionEngineTest {
         assertEquals("whisper text", text)
         assertEquals(1, fakeCloudPort.transcribeCalls.size)
         assertEquals(1, fakeWhisper.transcribedSampleCounts.size)
+        // BLO-236: the fallback is recorded to telemetry with its reason.
+        assertEquals(listOf("cloud-unconfigured"), fakeTelemetry.cloudFallbacks.map { it.first })
     }
 
     @Test
