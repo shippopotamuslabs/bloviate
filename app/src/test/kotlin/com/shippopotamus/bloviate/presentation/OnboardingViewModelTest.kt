@@ -23,6 +23,8 @@ import com.shippopotamus.bloviate.testing.FakeBubbleAppearancePort
 import com.shippopotamus.bloviate.testing.FakeBubbleOverlayAccessPort
 import com.shippopotamus.bloviate.testing.FakeBubbleServiceStatePort
 import com.shippopotamus.bloviate.testing.FakeEnginePreferencePort
+import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionPort
+import com.shippopotamus.bloviate.testing.FakeProcessingModePreferencePort
 import com.shippopotamus.bloviate.testing.FakeMicPermissionPort
 import com.shippopotamus.bloviate.testing.FakeModelStorePort
 import com.shippopotamus.bloviate.testing.FakeOnboardingPort
@@ -71,6 +73,8 @@ class OnboardingViewModelTest {
                 whisperStore = fakeModelStorePort,
                 parakeetStore = fakeParakeetModelStorePort,
                 enginePreference = fakeEnginePreferencePort,
+                modePreference = FakeProcessingModePreferencePort(),
+                cloudTranscription = FakeCloudTranscriptionPort(),
                 bubbleAppearance = fakeBubbleAppearancePort,
                 residentPresence = fakeResidentPresencePort,
                 authSession = fakeAuthSession,
