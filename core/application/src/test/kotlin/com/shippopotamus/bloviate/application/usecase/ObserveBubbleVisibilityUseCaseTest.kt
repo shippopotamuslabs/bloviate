@@ -28,20 +28,31 @@ class ObserveBubbleVisibilityUseCaseTest {
 
     @Test
     fun `focus transitions stream show and hide commands only`() = runTest {
-        fakeKeyboardVisibilityPort.publish(true)
         useCase().test {
-            fakeFieldFocusPort.publish(FieldFocusState.EditableFocus(PACKAGE_A))
+            // BLO-237 case (b): the keyboard rising with no field
+            // detected is itself the show — the undetectable-field host.
+            fakeKeyboardVisibilityPort.publish(true)
             assertEquals(BubbleVisibilityCommand.ShowBubble, awaitItem())
 
-            // Equivalent visibility in another app produces no command.
+            // A field surfacing, and moving between fields, changes
+            // nothing while the keyboard stays up.
+            fakeFieldFocusPort.publish(FieldFocusState.EditableFocus(PACKAGE_A))
+            expectNoEvents()
             fakeFieldFocusPort.publish(FieldFocusState.EditableFocus(PACKAGE_B))
             expectNoEvents()
 
+            // The detected password field is the one veto.
             fakeFieldFocusPort.publish(FieldFocusState.PasswordFocus(PACKAGE_B))
             assertEquals(BubbleVisibilityCommand.HideBubble, awaitItem())
 
+            // Focus leaving entirely, keyboard still up: case (b)
+            // again — the bubble returns.
             fakeFieldFocusPort.publish(FieldFocusState.NoEditableFocus)
-            expectNoEvents()
+            assertEquals(BubbleVisibilityCommand.ShowBubble, awaitItem())
+
+            // The keyboard going away is the hide.
+            fakeKeyboardVisibilityPort.publish(false)
+            assertEquals(BubbleVisibilityCommand.HideBubble, awaitItem())
 
             cancelAndIgnoreRemainingEvents()
         }
@@ -131,12 +142,15 @@ class ObserveBubbleVisibilityUseCaseTest {
             assertEquals(BubbleVisibilityCommand.ShowBubble, awaitItem())
             assertFalse(useCase.isPasswordFocus())
 
+            // BLO-237: focus loss with the keyboard up is no hide at
+            // all (case b) — and it is not a password cause either.
             fakeFieldFocusPort.publish(FieldFocusState.NoEditableFocus)
-            assertEquals(BubbleVisibilityCommand.HideBubble, awaitItem())
+            advanceUntilIdle()
+            expectNoEvents()
             assertFalse(useCase.isPasswordFocus())
 
             fakeFieldFocusPort.publish(FieldFocusState.PasswordFocus(PACKAGE_A))
-            expectNoEvents()
+            assertEquals(BubbleVisibilityCommand.HideBubble, awaitItem())
             assertTrue(useCase.isPasswordFocus())
 
             cancelAndIgnoreRemainingEvents()

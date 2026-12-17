@@ -33,18 +33,12 @@ import com.shippopotamus.bloviate.domain.model.FieldFocusState
  * filter absorbs keyboard readings that *flap* between events; the
  * watchdog heals readings that are stuck because no event arrives.
  *
- * The mirror failure (ENC-186): the ENC-128 arm heals the keyboard
- * reading only, but on the same notification-entry path the *focus*
- * derivation can be the stale one — read from a mid-transition window
- * tree during the entry sequence (or never re-read because the field
- * was restored already-focused and no subscribed event follows), it
- * sits at [FieldFocusState.NoEditableFocus] while the keyboard is up.
- * That pair is inconsistent — a visible IME means an editable field
- * almost certainly holds input focus — so the watchdog also arms in
- * the mirrored state ([isMirrorStarved]) and re-derives *focus* from
- * the live tree until the pair converges, the keyboard leaves, or the
- * arm expires. A password field is never mirror-starved: its keyboard
- * is legitimately visible, and nothing about it may sustain polling.
+ * History: ENC-186 also armed a mirrored watchdog (keyboard visible,
+ * focus reads none) that re-derived *focus*, because under the old
+ * AND-gate that pair was a no-show. BLO-237's two-case rule makes that
+ * pair a legitimate show state — an undetectable field with the
+ * keyboard up shows the bubble — so the mirrored arm has no job left
+ * and is deleted, not kept as dead machinery.
  */
 object KeyboardWatchdogPolicy {
 
@@ -52,7 +46,6 @@ object KeyboardWatchdogPolicy {
     enum class StopReason {
         KEYBOARD_VISIBLE,
         FOCUS_LOST,
-        FOCUS_REGAINED,
         EXPIRED,
     }
 
@@ -71,35 +64,15 @@ object KeyboardWatchdogPolicy {
         focusState is FieldFocusState.EditableFocus && !keyboardVisible
 
     /**
-     * The mirrored starved state (ENC-186): the keyboard reads visible
-     * while focus reads none — the focus derivation is the suspect one,
-     * so the watchdog arms and re-derives focus from the live tree.
-     * Password focus is excluded: its keyboard is legitimately up.
-     */
-    fun isMirrorStarved(focusState: FieldFocusState, keyboardVisible: Boolean): Boolean =
-        focusState is FieldFocusState.NoEditableFocus && keyboardVisible
-
-    /**
      * Why the watchdog should stop, given the current signals and how
      * long this arm has been running — or null to keep polling.
-     * [mirrored] marks an arm taken under [isMirrorStarved]: its
-     * convergence is focus becoming editable ([StopReason.FOCUS_REGAINED]),
-     * and it stops as focus-lost when the keyboard leaves (the pair is
-     * consistent at hidden and there is nothing left to heal) or when a
-     * password field takes focus. Convergence outranks expiry in both
-     * modes, as in the original policy.
+     * Convergence outranks expiry.
      */
     fun stopReason(
         focusState: FieldFocusState,
         keyboardVisible: Boolean,
         armedForMs: Long,
-        mirrored: Boolean = false,
     ): StopReason? = when {
-        mirrored && focusState is FieldFocusState.EditableFocus -> StopReason.FOCUS_REGAINED
-        mirrored && focusState !is FieldFocusState.NoEditableFocus -> StopReason.FOCUS_LOST
-        mirrored && !keyboardVisible -> StopReason.FOCUS_LOST
-        mirrored && armedForMs >= MAX_ARM_DURATION_MS -> StopReason.EXPIRED
-        mirrored -> null
         keyboardVisible -> StopReason.KEYBOARD_VISIBLE
         focusState !is FieldFocusState.EditableFocus -> StopReason.FOCUS_LOST
         armedForMs >= MAX_ARM_DURATION_MS -> StopReason.EXPIRED

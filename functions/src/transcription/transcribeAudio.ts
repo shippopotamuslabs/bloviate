@@ -27,9 +27,43 @@ import { TRANSCRIPTION_QUOTA_CONFIG } from "../../../shared/src/transcriptionQuo
 export const MAX_AUDIO_BASE64_CHARS = 9_500_000;
 
 const META_TRANSCRIBE_URL = "https://api.meta.ai/v1/asr/transcribe";
-const META_FETCH_TIMEOUT_MS = 30_000;
 const META_MODEL = "muse-voice-transcribe-1.0";
 const WAV_HEADER_BYTES = 44;
+
+/**
+ * Provider fetch timeout (BLO-237): a short utterance keeps the
+ * original flat 30 s — a stalled provider surfaces fast and the
+ * client's fallback is not held hostage. Past that, the budget grows
+ * with the audio's duration at realtime rate (the provider cannot
+ * answer a 78-second utterance inside a flat 30 s when it processes
+ * near realtime; the Dec 18, 2026 field failure was exactly that —
+ * a 2,485,484-byte / ~78 s WAV aborted at 30 s), capped below the
+ * function's own 120 s timeout so the abort, not the platform,
+ * ends the call.
+ */
+const META_FETCH_TIMEOUT_BASE_MS = 30_000;
+const META_FETCH_TIMEOUT_MAX_MS = 105_000;
+/** Fallback when the WAV header carries no usable byte rate: 16 kHz PCM16 mono. */
+const DEFAULT_WAV_BYTE_RATE = 32_000;
+
+/**
+ * The fetch timeout for one utterance, derived from the WAV's own
+ * byte rate (header offset 28): base + duration, clamped to
+ * [META_FETCH_TIMEOUT_BASE_MS, META_FETCH_TIMEOUT_MAX_MS].
+ */
+export function metaFetchTimeoutMs(wav: Buffer): number {
+  const byteRate =
+    wav.length >= WAV_HEADER_BYTES ? wav.readUInt32LE(28) : 0;
+  const rate = byteRate > 0 ? byteRate : DEFAULT_WAV_BYTE_RATE;
+  const durationMs = Math.max(0, ((wav.length - WAV_HEADER_BYTES) / rate) * 1000);
+  // AbortSignal.timeout takes an integer; round the scaled budget.
+  return Math.round(
+    Math.min(
+      META_FETCH_TIMEOUT_MAX_MS,
+      Math.max(META_FETCH_TIMEOUT_BASE_MS, META_FETCH_TIMEOUT_BASE_MS + durationMs),
+    ),
+  );
+}
 
 export type TranscribeAudioRequestData = { audioBase64: string; keywords: string[] };
 
@@ -233,8 +267,9 @@ export async function fetchMetaTranscription(
     body: form,
     // A stalled provider must surface in seconds, not at the function's
     // 120-second timeout: the client is suspended on this call the whole
-    // time, and its fallback waits for the answer.
-    signal: AbortSignal.timeout(META_FETCH_TIMEOUT_MS),
+    // time, and its fallback waits for the answer. The budget scales
+    // with the utterance's duration (see metaFetchTimeoutMs, BLO-237).
+    signal: AbortSignal.timeout(metaFetchTimeoutMs(wav)),
   });
   if (!response.ok) {
     throw new Error(`Meta transcription failed with status ${response.status}.`);

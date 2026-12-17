@@ -97,6 +97,45 @@ class FirebaseCloudStreamingClientTest {
     }
 
     @Test
+    fun `pre-ready audio past the old four-second cap is buffered and flushes on ready`() = runTest {
+        val client = clientIn(backgroundScope)
+        client.begin()
+        runCurrent()
+
+        // 100,000 samples = 200,000 bytes of PCM: past the old 128,000
+        // cap that abandoned cold-start streams (BLO-237), inside the
+        // 512,000 budget sized for cold start + Meta handshake.
+        client.offer(FloatArray(100_000))
+        runCurrent()
+        assertEquals(emptyList<Int>(), gateway.session.audioSizes)
+
+        gateway.listener?.onReady("sess-1")
+        runCurrent()
+        assertEquals(listOf(200_000), gateway.session.audioSizes)
+    }
+
+    @Test
+    fun `pre-ready audio past the cold-start budget abandons the stream as relay-slow`() = runTest {
+        val client = clientIn(backgroundScope)
+        client.begin()
+        runCurrent()
+
+        // 300,000 samples = 600,000 bytes: past even the cold-start
+        // budget, so the stream is abandoned and the session cancelled.
+        client.offer(FloatArray(300_000))
+        runCurrent()
+
+        assertEquals(true, gateway.session.cancelled)
+        val outcome = client.awaitOutcome()
+        assertEquals(
+            CloudTranscriptionOutcome.Unavailable(reason = "relay-slow"),
+            outcome,
+        )
+        // BLO-236: the death reason leaves the device via telemetry.
+        assertEquals(listOf("relay-slow"), telemetry.streamUnavailableReasons)
+    }
+
+    @Test
     fun `partials publish while live and the final settles the outcome once`() = runTest {
         val client = clientIn(backgroundScope)
         client.begin()

@@ -330,13 +330,30 @@ class FirebaseCloudStreamingClient @Inject constructor(
         const val TAG: String = "FirebaseCloudStreaming"
 
         /**
-         * Audio buffered while the relay session opens: about four
-         * seconds. The provider enforces realtime pacing with only a
-         * few seconds of headroom, so a longer pre-roll could never be
-         * delivered legally; past the cap the stream is abandoned and
-         * the fallback chain takes the full local capture.
+         * Audio buffered while the relay session opens: sixteen
+         * seconds of 16 kHz PCM16 (512,000 bytes at 32,000 bytes/sec).
+         *
+         * The budget is sized from the measured worst-case
+         * time-to-ready, not from the happy path (BLO-237, root-caused
+         * from the Dec 18, 2026 field failure): a cold Cloud Run relay
+         * took ~3.5 s from upgrade request to startup probe, relay
+         * auth + quota ~1.2 s, token fetches ~1 s, and the relay waits
+         * up to 10 s for the Meta handshake ack (its ACK_TIMEOUT_MS)
+         * before it may signal ready — ~16 s end to end. The old
+         * 4-second cap (128,000 bytes) therefore abandoned every
+         * cold-start stream deterministically: on Dec 18 the buffer
+         * crossed the cap ~4.0 s after capture start and the client
+         * cancelled a session the relay had created only 1.6 s earlier,
+         * leaving the dictation to the one-shot + local fallback chain.
+         *
+         * The flush is legal for the same reason the relay's own
+         * pre-ack buffer is (MAX_PRE_ACK_BYTES, ~10 s): the session
+         * runs in PUSH_TO_TALK mode, so the pre-roll is a delimited
+         * turn buffer, not live audio racing ahead of realtime.
+         * Past the cap the stream is still abandoned and the fallback
+         * chain takes the full local capture.
          */
-        const val MAX_PRE_READY_BYTES: Int = 128_000
+        const val MAX_PRE_READY_BYTES: Int = 512_000
 
         /** The relay answers a finish within seconds; this bounds the wait. */
         const val OUTCOME_TIMEOUT_MS: Long = 20_000L

@@ -253,6 +253,7 @@ fun BubbleContent(
             is RecordingBarState.Done -> DONE_DISPLAY_MS
             RecordingBarState.Error -> ERROR_DISPLAY_MS
             is RecordingBarState.NotStyled -> NOT_STYLED_DISPLAY_MS
+            RecordingBarState.CloudFellBack -> NOT_STYLED_DISPLAY_MS
             RecordingBarState.Idle,
             is RecordingBarState.Recording,
             RecordingBarState.Transcribing,
@@ -341,6 +342,12 @@ fun BubbleContent(
                         "Every not-styled notice carries a description: $barState"
                     },
                 ),
+                appearance = appearance,
+                renderParams = renderParams,
+            )
+            RecordingBarState.CloudFellBack -> NotStyledPill(
+                text = stringResource(R.string.bubble_cloud_fell_back),
+                description = stringResource(R.string.bubble_cloud_fell_back_description),
                 appearance = appearance,
                 renderParams = renderParams,
             )
@@ -609,6 +616,7 @@ internal fun RecordingBarState.processingLabelRes(): Int? = when (this) {
     is RecordingBarState.Recording,
     is RecordingBarState.Done,
     is RecordingBarState.NotStyled,
+    RecordingBarState.CloudFellBack,
     RecordingBarState.Error,
     -> null
 }
@@ -632,6 +640,7 @@ internal fun RecordingBarState.notStyledTextRes(): Int? = when (this) {
     RecordingBarState.Transcribing,
     RecordingBarState.Polishing,
     is RecordingBarState.Done,
+    RecordingBarState.CloudFellBack,
     RecordingBarState.Error,
     -> null
 }
@@ -653,6 +662,7 @@ internal fun RecordingBarState.notStyledDescriptionRes(): Int? = when (this) {
     RecordingBarState.Transcribing,
     RecordingBarState.Polishing,
     is RecordingBarState.Done,
+    RecordingBarState.CloudFellBack,
     RecordingBarState.Error,
     -> null
 }

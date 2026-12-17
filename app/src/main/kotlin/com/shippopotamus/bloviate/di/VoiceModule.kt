@@ -28,6 +28,7 @@ import com.shippopotamus.bloviate.data.FirebaseCloudTranscriptionGateway
 import com.shippopotamus.bloviate.data.FirebaseOutputReportClient
 import com.shippopotamus.bloviate.data.FirebaseOutputReportGateway
 import com.shippopotamus.bloviate.data.InMemoryLastStyledResultHolder
+import com.shippopotamus.bloviate.data.TranscriptionFallbackStateHolder
 import com.shippopotamus.bloviate.data.OutputReportGateway
 import com.shippopotamus.bloviate.data.DataStoreCustomStyleStore
 import com.shippopotamus.bloviate.data.DataStoreStylePreferenceStore
@@ -66,6 +67,7 @@ import com.shippopotamus.bloviate.data.CrashlyticsBubbleTelemetry
 import com.shippopotamus.bloviate.data.CrashlyticsStyleTelemetry
 import com.shippopotamus.bloviate.domain.port.TextPostProcessor
 import com.shippopotamus.bloviate.application.port.TranscriptionEngine
+import com.shippopotamus.bloviate.application.port.TranscriptionFallbackPort
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -208,6 +210,12 @@ abstract class VoiceModule {
     /** This session's last styled dictation (BLO-148): in-memory only, never persisted. */
     @Binds
     abstract fun bindLastStyledResultPort(holder: InMemoryLastStyledResultHolder): LastStyledResultPort
+
+    /** Cloud-to-local transcription fallback signal (BLO-237): in-memory only, never persisted. */
+    @Binds
+    abstract fun bindTranscriptionFallbackPort(
+        holder: TranscriptionFallbackStateHolder,
+    ): TranscriptionFallbackPort
 
     companion object {
 

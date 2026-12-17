@@ -5,6 +5,7 @@ import {
   createCloudTranscriptionStatusHandler,
   createTranscribeAudioHandler,
   fetchMetaTranscription,
+  metaFetchTimeoutMs,
   parseTranscribeAudioRequest,
   MAX_AUDIO_BASE64_CHARS,
 } from "./transcribeAudio";
@@ -211,6 +212,26 @@ test("status handler reports configuration from key presence only", async () => 
       }),
     (err: unknown) => err instanceof HttpsError && err.code === "unauthenticated",
   );
+});
+
+test("provider timeout scales with utterance duration (BLO-237)", () => {
+  // A WAV of `seconds` at 16 kHz PCM16 mono (byte rate 32,000).
+  const wavOfSeconds = (seconds: number): Buffer => {
+    const wav = Buffer.alloc(44 + Math.round(seconds * 32_000));
+    wav.write("RIFF", 0, "ascii");
+    wav.writeUInt32LE(32_000, 28);
+    return wav;
+  };
+  // Short utterances keep the near-flat fast-fail budget (duration + 30 s).
+  assert.equal(metaFetchTimeoutMs(wavOfSeconds(2)), 32_000);
+  // The Dec 18 field case: ~78 s of audio must not die at 30 s.
+  assert.equal(metaFetchTimeoutMs(wavOfSeconds(78)), 105_000);
+  // Mid-length: base + duration, under the cap.
+  assert.equal(metaFetchTimeoutMs(wavOfSeconds(40)), 70_000);
+  // A header with no usable byte rate falls back to 16 kHz PCM16.
+  const noRate = Buffer.alloc(44 + 32_000 * 10);
+  noRate.write("RIFF", 0, "ascii");
+  assert.equal(metaFetchTimeoutMs(noRate), 40_000);
 });
 
 test("provider request carries the schema-required audioEncoding", async () => {

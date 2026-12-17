@@ -233,7 +233,8 @@ class BubbleWindowPlacement(
         this is RecordingBarState.Recording ||
             this == RecordingBarState.Transcribing ||
             this == RecordingBarState.Polishing ||
-            this is RecordingBarState.NotStyled
+            this is RecordingBarState.NotStyled ||
+            this == RecordingBarState.CloudFellBack
 
     /**
      * Keep the resting bubble on-screen when its size or the bounds change

@@ -9,22 +9,32 @@ import javax.inject.Inject
  * Pure state machine mapping field-focus transitions, keyboard-visibility
  * transitions, and recording-bar activity to bubble window commands.
  *
- * Composition rule (ENC-125, Sean's Wispr-Flow decision): the bubble is
- * visible exactly while the on-screen keyboard is up **and** an editable,
- * non-password field is focused —
+ * Composition rule (BLO-237, Sean's two-case simplification, replacing
+ * the ENC-125 AND gate): the bubble is visible exactly while the
+ * on-screen keyboard is up **and** no password field is detected —
  *
- * - [FieldFocusState.EditableFocus] shows the bubble only while the
- *   keyboard is visible, unless it is already visible or was dismissed
- *   for the current field session.
- * - The keyboard appearing over an already-focused editable field shows
- *   the bubble; the keyboard hiding hides it, even though the field
- *   keeps focus.
- * - Any non-editable focus state (none, or a password field) hides the
- *   bubble and clears dismissal suppression: dismissal is per field
- *   session, so once focus leaves editable fields the next editable
- *   field shows the bubble again. A plain focus loss hides immediately
- *   while the bar is idle, and defers while the bar is active (see
- *   below); a password-field focus always hides immediately.
+ * - (a) A detected editable field focused with the keyboard up shows
+ *   the bubble, as before (ENC-125 behavior for normal apps is
+ *   unchanged).
+ * - (b) The keyboard up with **no field detected at all** also shows
+ *   the bubble. Host apps whose text input never surfaces as editable
+ *   through accessibility `findFocus` (the Muse app is the known case)
+ *   previously gated the keyboard signal out forever; under this rule
+ *   an undetectable field cannot veto the keyboard. Bloviate never
+ *   reads field content — it only pastes — so keyboard-primary display
+ *   is safe (Sean's call, BLO-237).
+ * - A **detected password field** is the one hard veto: it hides the
+ *   bubble immediately, keyboard or not, and the bubble never shows
+ *   for that field.
+ * - The keyboard hiding hides the bubble, whatever the focus state.
+ * - A focus transition (to none, or to another field) clears dismissal
+ *   suppression: dismissal is per field session, so the next field
+ *   shows the bubble again. When no field is detectable there is no
+ *   focus transition to end the session, so the keyboard session is
+ *   the session boundary instead: the keyboard hiding clears the
+ *   dismissal, and the next keyboard over the undetectable field
+ *   shows the bubble again. Without that, a dismissal in an
+ *   undetectable-field host would stick forever.
  *
  * Recording-bar exemption: while the recording/processing bar is active
  * (fed via [onBarActivityChanged]), a keyboard hide never hides the
@@ -71,10 +81,17 @@ class BubbleVisibilityReducer @Inject constructor() {
             }
             FieldFocusState.NoEditableFocus -> {
                 dismissedThisFieldSession = false
-                // A shade peek, not a security cancel: defer like a
-                // keyboard hide while the bar is mid-flow; the landing
-                // in onBarActivityChanged covers the settle.
-                if (barActive) null else hideIfVisible()
+                // BLO-237 case (b): no field detected but the keyboard
+                // is up — the undetectable-field host. Show, unless the
+                // bar is mid-flow, where the settle in
+                // onBarActivityChanged owns the landing. With the
+                // keyboard down this is the plain focus-loss hide (a
+                // shade peek defers the same way while the bar is up).
+                if (keyboardVisible) {
+                    if (barActive) null else showIfNeeded()
+                } else {
+                    if (barActive) null else hideIfVisible()
+                }
             }
         }
     }
@@ -83,9 +100,18 @@ class BubbleVisibilityReducer @Inject constructor() {
     fun onKeyboardVisibilityChanged(visible: Boolean): BubbleVisibilityCommand? {
         if (visible == keyboardVisible) return null
         keyboardVisible = visible
+        if (!visible && lastFocusState is FieldFocusState.NoEditableFocus) {
+            // BLO-237: with no field detectable, the keyboard session
+            // is the field session — its end clears a dismissal, or
+            // the dismissal could never clear in such a host.
+            dismissedThisFieldSession = false
+        }
         return when {
+            // Keyboard up: show unless a password field is detected —
+            // case (a) editable focus and case (b) no field detected
+            // both show (BLO-237).
             visible ->
-                if (lastFocusState is FieldFocusState.EditableFocus) showIfNeeded() else null
+                if (lastFocusState is FieldFocusState.PasswordFocus) null else showIfNeeded()
             // Keyboard gone: hide — unless the bar is mid-flow, in which
             // case the hide defers to onBarActivityChanged.
             barActive -> null
@@ -182,8 +208,8 @@ class BubbleVisibilityReducer @Inject constructor() {
     }
 
     private fun shouldBeVisible(): Boolean =
-        lastFocusState is FieldFocusState.EditableFocus &&
-            keyboardVisible &&
+        keyboardVisible &&
+            lastFocusState !is FieldFocusState.PasswordFocus &&
             !dismissedThisFieldSession
 
     private fun showIfNeeded(): BubbleVisibilityCommand? =

@@ -18,6 +18,7 @@ import com.shippopotamus.bloviate.application.port.SendProgressPort
 import com.shippopotamus.bloviate.application.port.SendStage
 import com.shippopotamus.bloviate.application.port.TranscriptSinkPort
 import com.shippopotamus.bloviate.application.port.TranscriptionEngine
+import com.shippopotamus.bloviate.application.port.TranscriptionFallbackPort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -81,6 +82,7 @@ class BubbleRecordingController(
     private val enginePreference: EnginePreferencePort,
     private val whisperStore: ModelStorePort,
     private val parakeetStore: ParakeetModelStorePort,
+    private val transcriptionFallback: TranscriptionFallbackPort,
     private val scope: CoroutineScope,
     private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val doneDisplayMs: Long = DONE_DISPLAY_MS,
@@ -266,6 +268,7 @@ class BubbleRecordingController(
                 RecordingBarState.Idle,
                 is RecordingBarState.Done,
                 is RecordingBarState.NotStyled,
+                RecordingBarState.CloudFellBack,
                 RecordingBarState.Error,
                 -> Unit
             }
@@ -307,6 +310,7 @@ class BubbleRecordingController(
             RecordingBarState.Idle,
             is RecordingBarState.Done,
             is RecordingBarState.NotStyled,
+            RecordingBarState.CloudFellBack,
             -> {
                 Log.d(TAG, "Host hidden by a non-password cause while the bar is $bar")
                 mutableBarState.update { RecordingBarState.Idle }
@@ -483,11 +487,7 @@ class BubbleRecordingController(
                 Log.w(TAG, "Auto-finished recording arrived while a send is already running; ignoring the duplicate")
                 return@collect
             }
-            if (
-                bar is RecordingBarState.Done ||
-                bar is RecordingBarState.NotStyled ||
-                bar is RecordingBarState.Error
-            ) {
+            if (bar.isSettledOutcome()) {
                 Log.w(TAG, "Auto-finished recording arrived after the send finished; ignoring")
                 return@collect
             }
@@ -529,6 +529,10 @@ class BubbleRecordingController(
         autoFinish: AutoFinishReason? = null,
     ) {
         try {
+            // BLO-237: drop any fallback reason a previous failed send
+            // left unconsumed — the notice below must describe THIS
+            // send's transcription, never an earlier one.
+            transcriptionFallback.consumeFallbackReason()
             val engineName = (
                 EffectiveEngineResolver.resolve(
                     preference = enginePreference.selectedEngine.value,
@@ -547,6 +551,13 @@ class BubbleRecordingController(
                         " text=${raw.take(TRANSCRIPT_PREVIEW_CHARS)}",
                 )
                 raw
+            }
+            // BLO-237: did this send's transcription fall back from
+            // cloud to on-device? Consumed exactly once per send; the
+            // insert outcome below decides whether the bubble names it.
+            val cloudFallbackReason = transcriptionFallback.consumeFallbackReason()
+            if (cloudFallbackReason != null) {
+                Log.d(TAG, "send transcribed on-device after cloud fallback reason=$cloudFallbackReason")
             }
             val transcribedAtMs = nowMs()
             val styled = withContext(workDispatcher) {
@@ -578,19 +589,28 @@ class BubbleRecordingController(
             when (result) {
                 is InsertionResult.Inserted -> {
                     retainedSamples = null
-                    // BLO-147: the raw text is in the field either way —
-                    // but when styling fell back for an entitlement or
-                    // sign-in cause, the bubble names it instead of the
-                    // plain Done check. Transport trouble stays silent.
-                    val notice = if (styled.fellBack) {
-                        styleFallbackNotice(styled.fellBackReason)
+                    // BLO-237: a cloud transcription fallback is named
+                    // first — it explains both the slow send and the
+                    // on-device result. It outranks the style notice:
+                    // one pill per send, and this is the bigger fact.
+                    if (cloudFallbackReason != null) {
+                        showCloudFellBack()
                     } else {
-                        null
-                    }
-                    if (notice != null) {
-                        showNotStyled(notice)
-                    } else {
-                        showDone(autoFinish = autoFinish)
+                        // BLO-147: the raw text is in the field either
+                        // way — but when styling fell back for an
+                        // entitlement or sign-in cause, the bubble names
+                        // it instead of the plain Done check. Transport
+                        // trouble stays silent.
+                        val notice = if (styled.fellBack) {
+                            styleFallbackNotice(styled.fellBackReason)
+                        } else {
+                            null
+                        }
+                        if (notice != null) {
+                            showNotStyled(notice)
+                        } else {
+                            showDone(autoFinish = autoFinish)
+                        }
                     }
                 }
                 is InsertionResult.Refused -> {
@@ -660,6 +680,18 @@ class BubbleRecordingController(
         scheduleReset(notStyledDisplayMs)
     }
 
+    /**
+     * BLO-237: the insert landed, but cloud transcription failed and
+     * the on-device engine did the work. Same transient pill shape as
+     * [showNotStyled] — the pill carries a sentence, so it gets the
+     * longer window too.
+     */
+    private fun showCloudFellBack() {
+        mutableBarState.update { RecordingBarState.CloudFellBack }
+        Log.d(TAG, "Send finished on-device after a cloud fallback; showing the fallback notice")
+        scheduleReset(notStyledDisplayMs)
+    }
+
     /** Done/Error are transient: fall back to the mic bubble after their display window. */
     private fun scheduleReset(delayMs: Long) {
         cancelResetJob()
@@ -669,14 +701,25 @@ class BubbleRecordingController(
         }
     }
 
+    /**
+     * The post-send outcome states: the send is over and its pill is
+     * only showing — Done, the two fallback notices (BLO-147, BLO-237),
+     * and Error. A settled bar ignores late auto-finish emissions and
+     * returns to Idle when its display window elapses.
+     */
+    private fun RecordingBarState.isSettledOutcome(): Boolean = when (this) {
+        is RecordingBarState.Done,
+        is RecordingBarState.NotStyled,
+        RecordingBarState.CloudFellBack,
+        RecordingBarState.Error,
+        -> true
+        else -> false
+    }
+
     /** Transient states (Done/Error) fall back to the mic bubble; anything else is left alone. */
     private fun returnToIdleIfTransient() {
         val bar = mutableBarState.value
-        if (
-            bar is RecordingBarState.Done ||
-            bar is RecordingBarState.NotStyled ||
-            bar == RecordingBarState.Error
-        ) {
+        if (bar.isSettledOutcome()) {
             if (bar == RecordingBarState.Error) {
                 // The retry window has closed; the retained buffer's
                 // lifetime (§5.3: "long enough for one retry tap") is over.
