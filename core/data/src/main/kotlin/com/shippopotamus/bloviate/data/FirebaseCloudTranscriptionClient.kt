@@ -67,7 +67,7 @@ class FirebaseCloudTranscriptionClient @Inject constructor(
                 val audioBase64 = Base64.getEncoder().encodeToString(WavEncoder.encode(samples))
                 val transcript = gateway.callTranscribeAudio(
                     audioBase64 = audioBase64,
-                    keywords = keywords.take(MAX_KEYWORDS),
+                    keywords = brokerKeywords(keywords),
                 )
                 mutableStatus.value = CloudTranscriptionStatus.AVAILABLE
                 CloudTranscriptionOutcome.Transcribed(text = transcript)
@@ -84,6 +84,16 @@ class FirebaseCloudTranscriptionClient @Inject constructor(
             CloudTranscriptionOutcome.Unavailable(reason = "transport-error")
         }
     }
+
+    /**
+     * The terms the broker accepts: at most [MAX_KEYWORDS], each at most
+     * [MAX_KEYWORD_CHARS] characters. Dictionary entries have no length
+     * limit, and the broker rejects an over-length term outright — one
+     * long entry must not poison every cloud call, so it is dropped here.
+     */
+    private fun brokerKeywords(keywords: List<String>): List<String> =
+        keywords.filter { term -> term.isNotBlank() && term.length <= MAX_KEYWORD_CHARS }
+            .take(MAX_KEYWORDS)
 
     /** The broker's "no key configured" answer is a status, not a failure. */
     private fun statusFor(code: String): CloudTranscriptionStatus = if (code == CODE_FAILED_PRECONDITION) {
@@ -111,5 +121,6 @@ class FirebaseCloudTranscriptionClient @Inject constructor(
          */
         const val MAX_WAV_BYTES: Int = 6_700_000
         const val MAX_KEYWORDS: Int = 100
+        const val MAX_KEYWORD_CHARS: Int = 64
     }
 }

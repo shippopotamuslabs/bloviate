@@ -84,6 +84,20 @@ class FirebaseCloudTranscriptionClientTest {
     }
 
     @Test
+    fun `keywords over the broker length limit are dropped, not sent`() = runTest {
+        val gateway = FakeCloudTranscriptionGateway()
+        val client = FirebaseCloudTranscriptionClient(gateway, FakeAuthSession())
+
+        val outcome = client.transcribe(
+            FloatArray(1_600),
+            listOf("Bloviate", "x".repeat(65), "Parakeet"),
+        )
+
+        assertEquals(CloudTranscriptionOutcome.Transcribed("cloud transcript"), outcome)
+        assertEquals(listOf("Bloviate", "Parakeet"), gateway.lastKeywords)
+    }
+
+    @Test
     fun `transcribe while signed out is unavailable without a call`() = runTest {
         val gateway = FakeCloudTranscriptionGateway()
         val client = FirebaseCloudTranscriptionClient(gateway, FakeAuthSession(uid = null))

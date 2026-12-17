@@ -37,6 +37,7 @@ import com.shippopotamus.bloviate.domain.model.BubblePosition
 import com.shippopotamus.bloviate.domain.model.BubbleServiceStartOrigin
 import com.shippopotamus.bloviate.domain.model.BubbleVisibilityCommand
 import com.shippopotamus.bloviate.domain.model.ModelState
+import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.RecordingBarState
 import com.shippopotamus.bloviate.domain.model.ScreenBounds
 import com.shippopotamus.bloviate.application.port.ActiveModelStorePort
@@ -44,6 +45,7 @@ import com.shippopotamus.bloviate.application.port.BubbleOverlayAccessPort
 import com.shippopotamus.bloviate.application.port.BubbleServiceStatePort
 import com.shippopotamus.bloviate.application.port.EnginePreferencePort
 import com.shippopotamus.bloviate.application.port.MicPermissionPort
+import com.shippopotamus.bloviate.application.port.ProcessingModePreferencePort
 import com.shippopotamus.bloviate.application.port.ModelStorePort
 import com.shippopotamus.bloviate.application.port.ParakeetModelStorePort
 import com.shippopotamus.bloviate.application.port.RecordingSessionPort
@@ -148,6 +150,9 @@ class BubbleOverlayService : Service() {
 
     @Inject
     lateinit var enginePreference: EnginePreferencePort
+
+    @Inject
+    lateinit var modePreference: ProcessingModePreferencePort
 
     @Inject
     lateinit var transcriptionEngine: TranscriptionEngine
@@ -325,6 +330,14 @@ class BubbleOverlayService : Service() {
             modelStore.state.collect { state -> onModelStateChanged(state) }
         }
         serviceScope.launch {
+            // A mode flip re-runs the warm-up decision (BLO-234): cloud
+            // mode warms without waiting for a local model.
+            modePreference.selectedMode.collect {
+                refreshWarmingState()
+                maybeWarmUp()
+            }
+        }
+        serviceScope.launch {
             // Amplitude publishes at ~30 Hz (ENC-66): log state *transitions*
             // only, or logcat drowns in Recording updates.
             var lastLoggedSessionKind: String? = null
@@ -462,9 +475,14 @@ class BubbleOverlayService : Service() {
      * (TRANSCRIPTION_RULES §4) — a deferred warm-up is retried on the
      * next model-state change and on every bubble show. Idempotent:
      * an in-flight warm-up is never doubled.
+     *
+     * Cloud mode (BLO-234) warms without a Ready model: its warm-up is
+     * the cloud status probe plus the local fallback's warm-up, so the
+     * gate is the mode, not the model state.
      */
     private fun maybeWarmUp() {
-        if (activeModelState !is ModelState.Ready || transcriptionEngine.isWarm()) {
+        val cloudMode = modePreference.selectedMode.value == ProcessingMode.CLOUD
+        if ((!cloudMode && activeModelState !is ModelState.Ready) || transcriptionEngine.isWarm()) {
             refreshWarmingState()
             return
         }

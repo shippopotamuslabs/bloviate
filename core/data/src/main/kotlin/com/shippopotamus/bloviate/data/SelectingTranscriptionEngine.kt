@@ -28,10 +28,13 @@ import javax.inject.Singleton
  *
  * In cloud mode (BLO-234, opt-in), delegation goes to the cloud engine,
  * and any [CloudTranscriptionUnavailableException] from it falls back to
- * the effective local engine with the same samples — a cloud failure
- * never loses a dictation. The session layer gates dictation on the same
- * resolution (via [SelectedModelStore] plus the mode preference), so the
- * engine delegated to here is always the one availability promised.
+ * the effective local engine with the same samples while a local model
+ * is Ready. With no local model Ready there is nothing to fall back to,
+ * so the cloud failure itself surfaces — the caller's standard retry
+ * keeps the audio, and a retry once the cloud answers transcribes it.
+ * The session layer gates dictation on the same resolution (via
+ * [SelectedModelStore] plus the mode preference), so the engine
+ * delegated to here is always the one availability promised.
  *
  * [release] releases **both** local engines: under memory pressure,
  * whichever context is warm must go, even if it is not the effective one.
@@ -68,7 +71,10 @@ class SelectingTranscriptionEngine @Inject constructor(
 
     override suspend fun warmUp() {
         if (mode == ProcessingMode.CLOUD) {
+            // The cloud half of the warm-up is the status probe; the
+            // local fallback warms too, while one of its models is Ready.
             cloudEngine.warmUp()
+            if (hasReadyLocalModel()) selected().warmUp()
         } else {
             selected().warmUp()
         }
@@ -79,6 +85,7 @@ class SelectingTranscriptionEngine @Inject constructor(
         return try {
             cloudEngine.transcribe(samples)
         } catch (exception: CloudTranscriptionUnavailableException) {
+            if (!hasReadyLocalModel()) throw exception
             Log.d(TAG, "cloud transcribe fell back to on-device reason=${exception.reason}")
             selected().transcribe(samples)
         }
@@ -91,7 +98,22 @@ class SelectingTranscriptionEngine @Inject constructor(
     }
 
     override fun isWarm(): Boolean =
-        if (mode == ProcessingMode.CLOUD) cloudEngine.isWarm() else selected().isWarm()
+        if (mode == ProcessingMode.CLOUD) {
+            // Warm when either transcription path is ready: the cloud
+            // service answered as available, or the local fallback is
+            // loaded. Dictation proceeds on whichever is warm.
+            cloudEngine.isWarm() || (hasReadyLocalModel() && selected().isWarm())
+        } else {
+            selected().isWarm()
+        }
+
+    /** Whether either local engine's model is Ready — the fallback exists at all. */
+    private fun hasReadyLocalModel(): Boolean =
+        EffectiveEngineResolver.resolve(
+            preference = enginePreference.selectedEngine.value,
+            whisperState = whisperStore.state.value,
+            parakeetState = parakeetStore.state.value,
+        ) != null
 
     private companion object {
         const val TAG: String = "SelectingEngine"

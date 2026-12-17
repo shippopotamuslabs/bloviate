@@ -194,8 +194,46 @@ class SelectingTranscriptionEngineTest {
     }
 
     @Test
+    fun `cloud failure with no local model ready surfaces the cloud failure`() = runTest {
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        fakeCloudPort.nextOutcome = CloudTranscriptionOutcome.Unavailable(reason = "unavailable")
+        fakeWhisperStore.setState(ModelState.Absent)
+        fakeParakeetStore.setState(ModelState.Absent)
+
+        val exception = try {
+            selector.transcribe(FloatArray(1_600))
+            null
+        } catch (thrown: CloudTranscriptionUnavailableException) {
+            thrown
+        }
+
+        // No fallback exists, so the failure is the cloud failure itself —
+        // never a local engine's not-loaded throw — and the caller's
+        // retry keeps the audio for when the cloud answers.
+        assertEquals("unavailable", exception?.reason)
+        assertTrue(fakeWhisper.transcribedSampleCounts.isEmpty())
+    }
+
+    @Test
+    fun `cloud warm up also warms the local fallback`() = runTest {
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        fakeCloudPort.statusAfterRefresh =
+            com.shippopotamus.bloviate.application.port.CloudTranscriptionStatus.UNCONFIGURED
+
+        selector.warmUp()
+
+        assertEquals(1, fakeCloudPort.refreshCallCount)
+        assertTrue(fakeWhisper.isLoaded())
+        // Warm reads true on the local path alone: dictation proceeds.
+        assertTrue(selector.isWarm())
+    }
+
+    @Test
     fun `cloud mode warm up refreshes the cloud status`() = runTest {
         fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        // No local model: the probe is the only thing to warm.
+        fakeWhisperStore.setState(ModelState.Absent)
+        fakeParakeetStore.setState(ModelState.Absent)
 
         selector.warmUp()
 
