@@ -1,6 +1,6 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   assertFails,
@@ -79,8 +79,28 @@ function parseHostPort(envValue: string | undefined, fallbackHost: string, fallb
 
 let testEnv: RulesTestEnvironment;
 
+/**
+ * The repo root, found by climbing from the compiled test until the
+ * rules files appear. The climb depth is not fixed: the functions
+ * build's rootDir covers the repo root (shared server core, BLO-235),
+ * so the compiled layout is lib/functions/src/rules, not lib/rules.
+ */
+function findRepoRoot(startDir: string): string {
+  let dir = startDir;
+  for (;;) {
+    if (existsSync(path.join(dir, "firestore.rules"))) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      throw new Error(`firestore.rules not found above ${startDir}`);
+    }
+    dir = parent;
+  }
+}
+
 before(async () => {
-  const repoRoot = path.resolve(__dirname, "../../..");
+  const repoRoot = findRepoRoot(__dirname);
   const firestoreRules = readFileSync(path.join(repoRoot, "firestore.rules"), "utf8");
   const storageRules = readFileSync(path.join(repoRoot, "storage.rules"), "utf8");
   const firestoreHost = parseHostPort(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1", 8080);
