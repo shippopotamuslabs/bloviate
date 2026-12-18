@@ -58,6 +58,7 @@ import com.shippopotamus.bloviate.presentation.BloviateTheme
 import com.shippopotamus.bloviate.application.evaluator.StylingTextPostProcessor
 import com.shippopotamus.bloviate.application.port.TranscriptSinkPort
 import com.shippopotamus.bloviate.application.port.TranscriptionEngine
+import com.shippopotamus.bloviate.application.port.TranscriptionFallbackPort
 import com.shippopotamus.bloviate.application.usecase.ObserveBubbleAppearanceUseCase
 import com.shippopotamus.bloviate.application.usecase.ObserveBubblePositionUseCase
 import com.shippopotamus.bloviate.application.usecase.ObserveBubbleVisibilityUseCase
@@ -158,6 +159,9 @@ class BubbleOverlayService : Service() {
 
     @Inject
     lateinit var transcriptionEngine: TranscriptionEngine
+
+    @Inject
+    lateinit var transcriptionFallback: TranscriptionFallbackPort
 
     @Inject
     lateinit var cloudStreaming: CloudStreamingPort
@@ -285,6 +289,7 @@ class BubbleOverlayService : Service() {
             enginePreference = enginePreference,
             whisperStore = whisperModelStore,
             parakeetStore = parakeetModelStore,
+            transcriptionFallback = transcriptionFallback,
             scope = serviceScope,
             isEngineWarming = { warmingSnapshot.value },
         )
@@ -836,6 +841,11 @@ class BubbleOverlayService : Service() {
                     "Every not-styled notice carries pill text: $state"
                 }
                 (measurePillTextPx(getString(labelRes), density)).roundToInt()
+            }
+            RecordingBarState.CloudFellBack -> {
+                // BLO-237: the cloud-fallback pill hugs like the
+                // not-styled pill — notice text plus the s24 insets.
+                (measurePillTextPx(getString(R.string.bubble_cloud_fell_back), density)).roundToInt()
             }
             RecordingBarState.Idle,
             is RecordingBarState.Done,

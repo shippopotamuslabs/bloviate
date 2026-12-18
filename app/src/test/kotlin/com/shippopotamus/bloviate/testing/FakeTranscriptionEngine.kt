@@ -21,6 +21,9 @@ class FakeTranscriptionEngine : TranscriptionEngine {
     /** When set, [transcribe] suspends on this gate before returning — for in-flight cancellation tests. */
     var gate: CompletableDeferred<Unit>? = null
 
+    /** Invoked inside [transcribe], for engines with mid-call side effects (BLO-237 fallback recording). */
+    var onTranscribe: (() -> Unit)? = null
+
     var transcribedSamples: FloatArray? = null
         private set
 
@@ -38,6 +41,7 @@ class FakeTranscriptionEngine : TranscriptionEngine {
         transcribedSamples = samples
         gate?.await()
         failure?.let { throw it }
+        onTranscribe?.invoke()
         warm = true
         return nextTranscript
     }

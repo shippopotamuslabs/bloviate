@@ -86,10 +86,9 @@ class CrashlyticsBubbleTelemetry @Inject constructor() :
             crashlytics.setCustomKey(KEY_FOCUS_KIND, event.focusState.kindName)
             crashlytics.setCustomKey(KEY_FOCUS_PACKAGE, event.focusState.telemetryPackage())
             crashlytics.setCustomKey(KEY_KEYBOARD_VISIBLE, event.keyboardVisible)
-            crashlytics.setCustomKey(KEY_WATCHDOG_MIRRORED, event.mirrored)
             crashlytics.log(
                 "bubble watchdog expired focus=${event.focusState.telemetryDescribe()}" +
-                    " keyboardVisible=${event.keyboardVisible} mirrored=${event.mirrored}" +
+                    " keyboardVisible=${event.keyboardVisible}" +
                     " polls=${event.polls} (window types: ${event.windowCensus})",
             )
         }
@@ -152,7 +151,6 @@ class CrashlyticsBubbleTelemetry @Inject constructor() :
         const val KEY_DISMISSED: String = "bubble_dismissed"
         const val KEY_BUBBLE_VISIBLE: String = "bubble_visible"
         const val KEY_WINDOW_VISIBLE: String = "bubble_window_visible"
-        const val KEY_WATCHDOG_MIRRORED: String = "bubble_watchdog_mirrored"
         const val KEY_STREAM_REASON: String = "cloud_stream_death_reason"
         const val KEY_FALLBACK_REASON: String = "cloud_fallback_reason"
 

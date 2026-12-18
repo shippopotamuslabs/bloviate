@@ -11,6 +11,7 @@ import com.shippopotamus.bloviate.application.port.LlmStyleOutcome
 import com.shippopotamus.bloviate.testing.FakeCustomStyleStorePort
 import com.shippopotamus.bloviate.testing.FakeEnginePreferencePort
 import com.shippopotamus.bloviate.testing.FakeLastStyledResultPort
+import com.shippopotamus.bloviate.testing.FakeTranscriptionFallbackPort
 import com.shippopotamus.bloviate.testing.FakeLlmStylePort
 import com.shippopotamus.bloviate.testing.FakeModelStorePort
 import com.shippopotamus.bloviate.testing.FakeParakeetModelStorePort
@@ -46,6 +47,7 @@ class BubbleRecordingControllerTest {
     private val fakeStylePreference = FakeStylePreferencePort()
     private val fakeLlm = FakeLlmStylePort()
     private val fakeCustoms = FakeCustomStyleStorePort()
+    private val fakeFallback = FakeTranscriptionFallbackPort()
 
     private fun createController(
         scope: CoroutineScope,
@@ -65,6 +67,7 @@ class BubbleRecordingControllerTest {
             enginePreference = fakeEnginePreference,
             whisperStore = fakeWhisperStore,
             parakeetStore = fakeParakeetStore,
+            transcriptionFallback = fakeFallback,
             scope = scope,
             workDispatcher = UnconfinedTestDispatcher(),
             doneDisplayMs = DONE_DISPLAY_MS,
@@ -293,6 +296,29 @@ class BubbleRecordingControllerTest {
         assertEquals(RecordingBarState.Done(), controller.barState.value)
 
         advanceTimeBy(DONE_DISPLAY_MS)
+        runCurrent()
+        assertEquals(RecordingBarState.Idle, controller.barState.value)
+    }
+
+    @Test
+    fun `send after a cloud fallback shows the cloud-fell-back pill instead of done`() = runTest {
+        val controller = createController(backgroundScope)
+        startRecording(controller)
+        fakeEngine.nextTranscript = "hello world"
+        // BLO-237: the selecting engine records a cloud fallback
+        // during this send's transcribe call; the insert still lands,
+        // but the bubble names it.
+        fakeEngine.onTranscribe = { fakeFallback.recordFallback("provider-error") }
+
+        controller.onSendTap()
+        runCurrent()
+
+        assertEquals(listOf("hello world"), fakeSink.transcripts)
+        assertEquals(RecordingBarState.CloudFellBack, controller.barState.value)
+        // The reason was consumed: the pill shows once, for this send.
+        assertEquals(null, fakeFallback.consumeFallbackReason())
+
+        advanceTimeBy(NOT_STYLED_DISPLAY_MS)
         runCurrent()
         assertEquals(RecordingBarState.Idle, controller.barState.value)
     }

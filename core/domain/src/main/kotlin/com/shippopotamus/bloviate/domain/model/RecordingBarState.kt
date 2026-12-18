@@ -80,4 +80,14 @@ sealed interface RecordingBarState {
      * failures (no network, timed out) land on [Done] as before.
      */
     data class NotStyled(val notice: StyleFallbackNotice) : RecordingBarState
+
+    /**
+     * The text was inserted, but cloud transcription failed and the
+     * on-device engine transcribed it instead (BLO-237) — so instead of
+     * the plain [Done] check, the bubble shows the same brief labeled
+     * pill naming what happened. Until BLO-237 this fallback was
+     * silent: the only sign was a much slower send. Dictation is never
+     * blocked: the text is already in the field.
+     */
+    data object CloudFellBack : RecordingBarState
 }

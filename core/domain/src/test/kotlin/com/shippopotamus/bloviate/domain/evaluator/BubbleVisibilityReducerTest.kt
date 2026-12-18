@@ -15,28 +15,29 @@ class BubbleVisibilityReducerTest {
     // --- Focus composition (keyboard already up) ----------------------------
 
     @Test
-    fun `editable focus shows the bubble, and repeats do not re-command`() {
-        reducer.onKeyboardVisibilityChanged(true)
+    fun `editable focus shows the bubble when the keyboard appears, and repeats do not re-command`() {
+        // Focus lands first with the keyboard still down: nothing yet.
+        assertNull(reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A)))
 
-        assertEquals(
-            BubbleVisibilityCommand.ShowBubble,
-            reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A)),
-        )
+        assertEquals(BubbleVisibilityCommand.ShowBubble, reducer.onKeyboardVisibilityChanged(true))
         assertNull(reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A)))
         // Moving between two editable fields is still "visible" — no new command.
         assertNull(reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_B)))
     }
 
     @Test
-    fun `losing editable focus hides the bubble, and repeats do not re-command`() {
-        reducer.onKeyboardVisibilityChanged(true)
+    fun `losing editable focus with the keyboard up keeps the bubble (case b)`() {
         reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A))
+        reducer.onKeyboardVisibilityChanged(true)
 
-        assertEquals(
-            BubbleVisibilityCommand.HideBubble,
-            reducer.onFocusState(FieldFocusState.NoEditableFocus),
-        )
+        // BLO-237 case (b): the field stopped being detectable but the
+        // keyboard is still up — that is the undetectable-field host,
+        // not a reason to hide.
         assertNull(reducer.onFocusState(FieldFocusState.NoEditableFocus))
+        assertNull(reducer.onFocusState(FieldFocusState.NoEditableFocus))
+
+        // The keyboard going away is what hides it.
+        assertEquals(BubbleVisibilityCommand.HideBubble, reducer.onKeyboardVisibilityChanged(false))
     }
 
     @Test
@@ -57,8 +58,8 @@ class BubbleVisibilityReducerTest {
 
     @Test
     fun `password focus while hidden commands nothing`() {
-        reducer.onKeyboardVisibilityChanged(true)
-
+        // Keyboard down, bubble hidden: a password field taking focus
+        // has nothing to hide.
         assertNull(reducer.onFocusState(FieldFocusState.PasswordFocus(PACKAGE_A)))
     }
 
@@ -97,22 +98,23 @@ class BubbleVisibilityReducerTest {
     }
 
     @Test
-    fun `dismiss hides the bubble and suppresses it until focus leaves editable and returns`() {
-        reducer.onKeyboardVisibilityChanged(true)
+    fun `dismiss hides the bubble and suppresses it until the field session ends`() {
         reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A))
+        reducer.onKeyboardVisibilityChanged(true)
 
         assertEquals(BubbleVisibilityCommand.HideBubble, reducer.onBubbleDismissed())
 
         // Same continuous editable session — even in another app — stays dismissed.
         assertNull(reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_B)))
 
-        // Focus leaves editable fields: suppression clears (nothing to hide).
-        assertNull(reducer.onFocusState(FieldFocusState.NoEditableFocus))
-
+        // The field session ends (focus leaves editable fields):
+        // suppression clears and, the keyboard still being up, the
+        // next session shows at once.
         assertEquals(
             BubbleVisibilityCommand.ShowBubble,
-            reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_B)),
+            reducer.onFocusState(FieldFocusState.NoEditableFocus),
         )
+        assertNull(reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_B)))
     }
 
     @Test
@@ -129,10 +131,11 @@ class BubbleVisibilityReducerTest {
     }
 
     @Test
-    fun `dismiss while hidden still suppresses the next editable focus`() {
-        reducer.onKeyboardVisibilityChanged(true)
-
+    fun `dismiss while hidden still suppresses the next show`() {
         assertNull(reducer.onBubbleDismissed())
+        // The keyboard appearing does not resurrect a dismissed bubble...
+        assertNull(reducer.onKeyboardVisibilityChanged(true))
+        // ...and neither does the field taking focus inside that session.
         assertNull(reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A)))
     }
 
@@ -149,7 +152,7 @@ class BubbleVisibilityReducerTest {
         assertEquals(BubbleVisibilityCommand.ShowBubble, reducer.onKeyboardVisibilityChanged(true))
     }
 
-    // --- Keyboard composition (ENC-125) -------------------------------------
+    // --- Keyboard composition (ENC-125, two-case rule per BLO-237) ----------
 
     @Test
     fun `editable focus with the keyboard down shows nothing until the keyboard appears`() {
@@ -161,9 +164,42 @@ class BubbleVisibilityReducerTest {
     }
 
     @Test
-    fun `keyboard appearing with no editable focus shows nothing`() {
-        assertNull(reducer.onKeyboardVisibilityChanged(true))
+    fun `keyboard appearing with no field detected shows the bubble (case b)`() {
+        // BLO-237: the Muse app case — the host's field never surfaces
+        // as editable through accessibility, so no focus event ever
+        // lands. The keyboard alone is enough.
+        assertEquals(BubbleVisibilityCommand.ShowBubble, reducer.onKeyboardVisibilityChanged(true))
         assertNull(reducer.onFocusState(FieldFocusState.NoEditableFocus))
+        // A repeated keyboard-visible report does not re-command.
+        assertNull(reducer.onKeyboardVisibilityChanged(true))
+    }
+
+    @Test
+    fun `keyboard appearing over a detected password field shows nothing`() {
+        reducer.onFocusState(FieldFocusState.PasswordFocus(PACKAGE_A))
+
+        // The detected password field is the one hard veto.
+        assertNull(reducer.onKeyboardVisibilityChanged(true))
+        // The password field stops being detectable, keyboard still
+        // up: that is case (b) again, and the bubble shows.
+        assertEquals(
+            BubbleVisibilityCommand.ShowBubble,
+            reducer.onFocusState(FieldFocusState.NoEditableFocus),
+        )
+    }
+
+    @Test
+    fun `dismissal in the undetectable-field case clears when the keyboard session ends`() {
+        assertEquals(BubbleVisibilityCommand.ShowBubble, reducer.onKeyboardVisibilityChanged(true))
+        assertEquals(BubbleVisibilityCommand.HideBubble, reducer.onBubbleDismissed())
+
+        // No focus transition ever lands in this host, so the keyboard
+        // session is the session boundary: hiding the keyboard ends
+        // the session and clears the dismissal...
+        assertNull(reducer.onKeyboardVisibilityChanged(false))
+        // ...and the next keyboard over the undetectable field shows
+        // the bubble again instead of sticking hidden forever.
+        assertEquals(BubbleVisibilityCommand.ShowBubble, reducer.onKeyboardVisibilityChanged(true))
     }
 
     @Test
@@ -230,14 +266,16 @@ class BubbleVisibilityReducerTest {
     }
 
     @Test
-    fun `focus loss during bar activity defers, and the hide lands when the bar settles`() {
-        reducer.onKeyboardVisibilityChanged(true)
+    fun `focus loss during bar activity with the keyboard up settles to still visible (case b)`() {
         reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A))
+        reducer.onKeyboardVisibilityChanged(true)
         reducer.onBarActivityChanged(true)
 
         assertNull(reducer.onFocusState(FieldFocusState.NoEditableFocus))
 
-        assertEquals(BubbleVisibilityCommand.HideBubble, reducer.onBarActivityChanged(false))
+        // BLO-237: with the keyboard still up, no-field-detected is a
+        // show state, so the settle owes no hide.
+        assertNull(reducer.onBarActivityChanged(false))
     }
 
     @Test
@@ -279,11 +317,8 @@ class BubbleVisibilityReducerTest {
 
     @Test
     fun `a swallowed show resyncs on the visibility report, and the next focus transition re-commands the show`() {
-        reducer.onKeyboardVisibilityChanged(true)
-        assertEquals(
-            BubbleVisibilityCommand.ShowBubble,
-            reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A)),
-        )
+        reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A))
+        assertEquals(BubbleVisibilityCommand.ShowBubble, reducer.onKeyboardVisibilityChanged(true))
 
         // The service applied the show but no window materialized (e.g.
         // overlay permission was missing at apply time): the report
@@ -321,11 +356,8 @@ class BubbleVisibilityReducerTest {
         // ENC-164: the show was swallowed at the point of effect while
         // the shade was up, so the reconcile report flipped the belief
         // back to hidden even though the signals still desire visible.
-        reducer.onKeyboardVisibilityChanged(true)
-        assertEquals(
-            BubbleVisibilityCommand.ShowBubble,
-            reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A)),
-        )
+        reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A))
+        assertEquals(BubbleVisibilityCommand.ShowBubble, reducer.onKeyboardVisibilityChanged(true))
         assertNull(reducer.onWindowVisibilityChanged(false))
 
         // The shade lifts with the window actually visible (it never
@@ -334,11 +366,8 @@ class BubbleVisibilityReducerTest {
         assertNull(reducer.onWindowVisibilityChanged(true))
 
         // And the next legitimate hide still commands exactly once.
-        assertEquals(
-            BubbleVisibilityCommand.HideBubble,
-            reducer.onFocusState(FieldFocusState.NoEditableFocus),
-        )
-        assertNull(reducer.onFocusState(FieldFocusState.NoEditableFocus))
+        assertEquals(BubbleVisibilityCommand.HideBubble, reducer.onKeyboardVisibilityChanged(false))
+        assertNull(reducer.onKeyboardVisibilityChanged(false))
     }
 
     @Test

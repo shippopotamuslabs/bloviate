@@ -6,6 +6,7 @@ import com.shippopotamus.bloviate.domain.model.EffectiveEngineResolver
 import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionTelemetryPort
 import com.shippopotamus.bloviate.application.port.EnginePreferencePort
+import com.shippopotamus.bloviate.application.port.TranscriptionFallbackPort
 import com.shippopotamus.bloviate.application.port.ModelStorePort
 import com.shippopotamus.bloviate.application.port.ParakeetModelStorePort
 import com.shippopotamus.bloviate.application.port.ProcessingModePreferencePort
@@ -52,6 +53,7 @@ class SelectingTranscriptionEngine @Inject constructor(
     private val whisperStore: ModelStorePort,
     private val parakeetStore: ParakeetModelStorePort,
     private val telemetry: CloudTranscriptionTelemetryPort,
+    private val fallback: TranscriptionFallbackPort,
 ) : TranscriptionEngine {
 
     override val mode: ProcessingMode
@@ -93,6 +95,10 @@ class SelectingTranscriptionEngine @Inject constructor(
             // dictation's cause (cloud died, local ran) is diagnosable
             // without adb. Fail-safe by contract; never throws here.
             telemetry.recordCloudFallback(exception.reason, exception)
+            // BLO-237: and it stops being silent on the device — the
+            // send pipeline consumes this and names the fallback on
+            // the bubble instead of only logging it.
+            fallback.recordFallback(exception.reason)
             selected().transcribe(samples)
         }
     }

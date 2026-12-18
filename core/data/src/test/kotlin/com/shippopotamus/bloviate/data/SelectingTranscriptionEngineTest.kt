@@ -10,6 +10,7 @@ import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionPort
 import com.shippopotamus.bloviate.testing.FakeDictionaryPort
 import com.shippopotamus.bloviate.testing.FakeEnginePreferencePort
 import com.shippopotamus.bloviate.testing.FakeProcessingModePreferencePort
+import com.shippopotamus.bloviate.testing.FakeTranscriptionFallbackPort
 import com.shippopotamus.bloviate.testing.FakeModelStorePort
 import com.shippopotamus.bloviate.testing.FakeParakeetModelStorePort
 import com.shippopotamus.bloviate.testing.FakeWhisperEngine
@@ -50,6 +51,7 @@ class SelectingTranscriptionEngineTest {
     private val fakeModePreference = FakeProcessingModePreferencePort()
 
     private val fakeTelemetry = FakeCloudTranscriptionTelemetryPort()
+    private val fakeFallback = FakeTranscriptionFallbackPort()
 
     private val selector = SelectingTranscriptionEngine(
         whisperEngine,
@@ -60,6 +62,7 @@ class SelectingTranscriptionEngineTest {
         fakeWhisperStore,
         fakeParakeetStore,
         fakeTelemetry,
+        fakeFallback,
     )
 
     @Test
@@ -199,6 +202,21 @@ class SelectingTranscriptionEngineTest {
         assertEquals(1, fakeWhisper.transcribedSampleCounts.size)
         // BLO-236: the fallback is recorded to telemetry with its reason.
         assertEquals(listOf("cloud-unconfigured"), fakeTelemetry.cloudFallbacks.map { it.first })
+        // BLO-237: and it is recorded for the bubble notice, consumable
+        // exactly once by the send pipeline.
+        assertEquals(listOf("cloud-unconfigured"), fakeFallback.recordedReasons)
+        assertEquals("cloud-unconfigured", fakeFallback.consumeFallbackReason())
+        assertEquals(null, fakeFallback.consumeFallbackReason())
+    }
+
+    @Test
+    fun `cloud success records no fallback`() = runTest {
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+
+        selector.transcribe(FloatArray(1_600))
+
+        assertTrue(fakeFallback.recordedReasons.isEmpty())
+        assertEquals(null, fakeFallback.consumeFallbackReason())
     }
 
     @Test

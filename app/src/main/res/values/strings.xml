@@ -55,6 +55,8 @@
     <string name="bubble_not_styled_subscription_description">Dictation inserted but not styled. Subscription required.</string>
     <string name="bubble_not_styled_sign_in">Not styled. Sign in to style.</string>
     <string name="bubble_not_styled_sign_in_description">Dictation inserted but not styled. Sign in to style.</string>
+    <string name="bubble_cloud_fell_back">Cloud unavailable. Transcribed on this phone.</string>
+    <string name="bubble_cloud_fell_back_description">Dictation inserted. Cloud transcription was unavailable, so this phone transcribed it.</string>
     <string name="model_card_title">Voice models</string>
     <string name="model_status_downloading_format">Downloading · %1$d%%</string>
     <string name="model_status_failed_format">Download didn’t finish — %1$s</string>
