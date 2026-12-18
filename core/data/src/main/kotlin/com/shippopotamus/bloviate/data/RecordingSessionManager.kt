@@ -149,15 +149,16 @@ class RecordingSessionManager @Inject constructor(
             pendingResult = null
             completion = CompletableDeferred()
             publishRecordingLocked()
+            // BLO-235: in cloud mode the dictation streams live to the
+            // ASR relay alongside the local capture. The stream begins
+            // BEFORE capture launches, so no chunk can arrive ahead of
+            // it; begin() never blocks and the local buffer stays
+            // authoritative — a stream that fails only loses itself.
+            if (streamBegun) {
+                cloudStreaming.begin()
+            }
             captureJob = sessionScope.launch { collectCapture() }
             levelJob = sessionScope.launch { runLevelTicker() }
-        }
-        // BLO-235: in cloud mode the dictation streams live to the ASR
-        // relay alongside the local capture. begin() never blocks and
-        // the local buffer stays authoritative — a stream that fails
-        // only loses itself.
-        if (streamBegun) {
-            cloudStreaming.begin()
         }
         Log.d(TAG, "Recording started")
     }

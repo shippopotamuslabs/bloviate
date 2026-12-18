@@ -62,17 +62,6 @@ class MetaCloudTranscriptionEngine @Inject constructor(
 
     override fun isWarm(): Boolean = cloudTranscription.status.value == CloudTranscriptionStatus.AVAILABLE
 
-    /**
-     * The dictionary's canonical terms as recognition-biasing hints: the
-     * words themselves plus the replacement side of each correction. The
-     * dictionary post-replacement still runs on the returned transcript
-     * downstream, exactly as it does for the on-device engines.
-     */
-    private fun dictionaryKeywords(): List<String> {
-        val current = dictionary.dictionary.value
-        return (current.words + current.corrections.map { correction -> correction.replacement })
-            .map { term -> term.trim() }
-            .filter { term -> term.isNotEmpty() }
-            .distinct()
-    }
+    /** The shared dictionary shaping (see [shapedDictionaryKeywords]). */
+    private fun dictionaryKeywords(): List<String> = shapedDictionaryKeywords(dictionary)
 }

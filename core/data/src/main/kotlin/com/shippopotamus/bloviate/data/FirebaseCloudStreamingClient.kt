@@ -24,8 +24,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * a stream is CONNECTING while the relay session opens (audio offered
  * meanwhile is buffered, bounded — the live source cannot wait), LIVE
  * once the relay reports ready, and settles exactly once into an outcome
- * the engine consumes via [awaitOutcome]. Any failure — unreachable
- * relay, rejected caller, provider error — settles as
+ * the engine consumes via [awaitOutcome]. Listener callbacks are bound
+ * to the stream's generation: a stale session's late callback can never
+ * settle a newer stream. Any failure — unreachable relay, rejected
+ * caller, provider error — settles as
  * [CloudTranscriptionOutcome.Unavailable] with a short reason code, and
  * the locally captured audio remains the authoritative copy throughout:
  * streaming can only ever lose itself, never the dictation.
@@ -45,6 +47,7 @@ class FirebaseCloudStreamingClient @Inject constructor(
 
     private val lock = Any()
     private var phase: Phase = Phase.IDLE
+    private var generation: Int = 0
     private var session: CloudStreamingGateway.Session? = null
     private var outcome: CompletableDeferred<CloudTranscriptionOutcome>? = null
     private var preReadyAudio: MutableList<ByteArray> = mutableListOf()
@@ -55,89 +58,83 @@ class FirebaseCloudStreamingClient @Inject constructor(
     override val partialText: StateFlow<String?> = mutablePartial.asStateFlow()
 
     override fun begin() {
+        val gen: Int
         synchronized(lock) {
             if (phase != Phase.IDLE) {
                 Log.d(TAG, "stream begin outcome=ignored reason=already-active")
                 return
             }
             phase = Phase.CONNECTING
+            generation += 1
+            gen = generation
             outcome = CompletableDeferred()
-            preReadyAudio = mutableListOf()
-            preReadyBytes = 0
-            finishWhenReady = false
+            resetBuffersLocked()
             mutablePartial.value = null
         }
         scope.launch {
             try {
                 if (auth.ensureSignedIn() == null) {
-                    settle(CloudTranscriptionOutcome.Unavailable(reason = "no-auth"))
+                    settle(gen, CloudTranscriptionOutcome.Unavailable(reason = "no-auth"))
                     return@launch
                 }
-                val opened = gateway.openSession(dictionaryKeywords(), sessionListener)
+                val opened = gateway.openSession(dictionaryKeywords(), listenerFor(gen))
                 var flush: List<ByteArray> = emptyList()
                 var toFinish = false
+                var unwanted = false
                 synchronized(lock) {
-                    if (phase == Phase.CONNECTING || phase == Phase.LIVE) {
+                    if (gen != generation || phase == Phase.IDLE || phase == Phase.SETTLED) {
+                        // Cancelled or settled while connecting: the
+                        // session is unwanted; tear it down.
+                        unwanted = true
+                    } else {
                         session = opened
                         if (phase == Phase.LIVE) {
                             // Ready raced the handle: the buffer is
                             // still queued, so flush it from here.
-                            flush = preReadyAudio
-                            preReadyAudio = mutableListOf()
-                            preReadyBytes = 0
+                            flush = drainPreReadyLocked()
                             toFinish = finishWhenReady
                         }
-                    } else {
-                        // Cancelled or settled while connecting: the
-                        // session is unwanted; tear it down.
-                        opened.cancel()
-                        return@launch
                     }
+                }
+                if (unwanted) {
+                    opened.cancel()
+                    return@launch
                 }
                 flush.forEach { frame -> opened.sendAudio(frame) }
                 if (toFinish) opened.finish()
             } catch (exception: CloudStreamingException) {
                 Log.d(TAG, "stream open outcome=unavailable reason=${exception.reason}")
-                settle(CloudTranscriptionOutcome.Unavailable(reason = exception.reason))
+                settle(gen, CloudTranscriptionOutcome.Unavailable(reason = exception.reason))
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (exception: Exception) {
                 Log.d(TAG, "stream open outcome=unavailable reason=transport-error", exception)
-                settle(CloudTranscriptionOutcome.Unavailable(reason = "transport-error"))
+                settle(gen, CloudTranscriptionOutcome.Unavailable(reason = "transport-error"))
             }
         }
     }
 
     override fun offer(samples: FloatArray) {
         if (samples.isEmpty()) return
-        // The session offers every chunk in every mode; with no live
-        // stream (the on-device default) the offer must cost nothing —
-        // in particular not a PCM encode.
+        // The session offers chunks only for a stream it began; with no
+        // live stream the offer must cost nothing — not even an encode.
         synchronized(lock) {
             if (phase == Phase.IDLE || phase == Phase.SETTLED) return
         }
         val pcm = WavEncoder.encodePcm16(samples)
         synchronized(lock) {
             when (phase) {
-                Phase.LIVE -> session?.sendAudio(pcm)
-                Phase.CONNECTING -> {
-                    if (preReadyBytes + pcm.size > MAX_PRE_READY_BYTES) {
-                        // The relay is too slow to go live for this
-                        // dictation: abandon the stream (the one-shot
-                        // fallback takes the full local capture).
-                        Log.d(TAG, "stream outcome=unavailable reason=relay-slow")
-                        val pending = outcome
-                        phase = Phase.SETTLED
-                        session?.cancel()
-                        session = null
-                        pending?.complete(
-                            CloudTranscriptionOutcome.Unavailable(reason = "relay-slow"),
-                        )
+                Phase.LIVE -> {
+                    val live = session
+                    if (live != null) {
+                        live.sendAudio(pcm)
                     } else {
-                        preReadyAudio += pcm
-                        preReadyBytes += pcm.size
+                        // Ready arrived but the handle has not landed:
+                        // buffer, begin() flushes when it stores it.
+                        bufferPreReadyLocked(pcm)
                     }
                 }
+                Phase.CONNECTING -> bufferPreReadyLocked(pcm)
                 Phase.IDLE, Phase.SETTLED -> Unit
             }
         }
@@ -146,7 +143,14 @@ class FirebaseCloudStreamingClient @Inject constructor(
     override fun requestFinish() {
         synchronized(lock) {
             when (phase) {
-                Phase.LIVE -> session?.finish()
+                Phase.LIVE -> {
+                    val live = session
+                    if (live != null) {
+                        live.finish()
+                    } else {
+                        finishWhenReady = true
+                    }
+                }
                 Phase.CONNECTING -> finishWhenReady = true
                 Phase.IDLE, Phase.SETTLED -> Unit
             }
@@ -156,14 +160,15 @@ class FirebaseCloudStreamingClient @Inject constructor(
     override fun cancel() {
         synchronized(lock) {
             if (phase == Phase.IDLE) return
+            // A cancelled stream leaves no outcome: the dictation was
+            // discarded, so nothing awaits one. The generation bump
+            // inerts the dying session's late callbacks.
+            generation += 1
             phase = Phase.IDLE
             session?.cancel()
             session = null
-            // A cancelled stream leaves no outcome: the dictation was
-            // discarded, so nothing awaits one.
             outcome = null
-            preReadyAudio = mutableListOf()
-            preReadyBytes = 0
+            resetBuffersLocked()
             mutablePartial.value = null
         }
     }
@@ -172,22 +177,15 @@ class FirebaseCloudStreamingClient @Inject constructor(
         val pending = synchronized(lock) {
             if (phase == Phase.IDLE) null else outcome
         } ?: return null
-        val result = withTimeoutOrNull(OUTCOME_TIMEOUT_MS) { pending.await() }
-        synchronized(lock) {
-            // Consumed exactly once, whatever the result: the retry path
-            // must not see this stream again.
-            if (outcome === pending) {
-                outcome = null
-                phase = Phase.IDLE
-                if (result == null) {
-                    // Timed out: tear the socket down here, since the
-                    // reset above makes cancel() a no-op.
-                    session?.cancel()
-                }
-                session = null
-                mutablePartial.value = null
-            }
+        val result = try {
+            withTimeoutOrNull(OUTCOME_TIMEOUT_MS) { pending.await() }
+        } catch (cancellation: CancellationException) {
+            // The caller went away mid-await: consume the stream so its
+            // outcome can never leak into the next dictation.
+            consume(pending)
+            throw cancellation
         }
+        consume(pending)
         if (result == null) {
             Log.d(TAG, "stream outcome=unavailable reason=stream-timeout")
             return CloudTranscriptionOutcome.Unavailable(reason = "stream-timeout")
@@ -195,48 +193,61 @@ class FirebaseCloudStreamingClient @Inject constructor(
         return result
     }
 
-    private val sessionListener = object : CloudStreamingGateway.Listener {
-        override fun onReady(sessionId: String) {
-            var toFinish = false
-            synchronized(lock) {
-                if (phase != Phase.CONNECTING) return
-                phase = Phase.LIVE
-                val live = session ?: run {
-                    // The handle lands in begin() a moment later; it
-                    // flushes the buffer when it does.
-                    return
-                }
-                val buffered = preReadyAudio
-                preReadyAudio = mutableListOf()
-                preReadyBytes = 0
-                buffered.forEach { frame -> live.sendAudio(frame) }
-                toFinish = finishWhenReady
+    /** Consumes [pending] exactly once and tears the session down. */
+    private fun consume(pending: CompletableDeferred<CloudTranscriptionOutcome>) {
+        synchronized(lock) {
+            if (outcome === pending) {
+                outcome = null
+                phase = Phase.IDLE
+                session?.cancel()
+                session = null
+                resetBuffersLocked()
+                mutablePartial.value = null
             }
-            if (toFinish) {
-                synchronized(lock) { session?.finish() }
-            }
-        }
-
-        override fun onPartial(text: String) {
-            synchronized(lock) {
-                if (phase == Phase.LIVE) {
-                    mutablePartial.value = text
-                }
-            }
-        }
-
-        override fun onFinal(text: String) {
-            settle(CloudTranscriptionOutcome.Transcribed(text = text))
-        }
-
-        override fun onFailure(reason: String) {
-            Log.d(TAG, "stream outcome=unavailable reason=$reason")
-            settle(CloudTranscriptionOutcome.Unavailable(reason = reason))
         }
     }
 
-    private fun settle(result: CloudTranscriptionOutcome) {
+    private fun listenerFor(gen: Int): CloudStreamingGateway.Listener =
+        object : CloudStreamingGateway.Listener {
+            override fun onReady(sessionId: String) {
+                var toFinish = false
+                synchronized(lock) {
+                    if (gen != generation || phase != Phase.CONNECTING) return
+                    phase = Phase.LIVE
+                    val live = session ?: run {
+                        // The handle lands in begin() a moment later;
+                        // it flushes the buffer when it does.
+                        return
+                    }
+                    drainPreReadyLocked().forEach { frame -> live.sendAudio(frame) }
+                    toFinish = finishWhenReady
+                }
+                if (toFinish) {
+                    synchronized(lock) { session?.finish() }
+                }
+            }
+
+            override fun onPartial(text: String) {
+                synchronized(lock) {
+                    if (gen == generation && phase == Phase.LIVE) {
+                        mutablePartial.value = text
+                    }
+                }
+            }
+
+            override fun onFinal(text: String) {
+                settle(gen, CloudTranscriptionOutcome.Transcribed(text = text))
+            }
+
+            override fun onFailure(reason: String) {
+                Log.d(TAG, "stream outcome=unavailable reason=$reason")
+                settle(gen, CloudTranscriptionOutcome.Unavailable(reason = reason))
+            }
+        }
+
+    private fun settle(gen: Int, result: CloudTranscriptionOutcome) {
         synchronized(lock) {
+            if (gen != generation) return
             if (phase == Phase.SETTLED || phase == Phase.IDLE) return
             phase = Phase.SETTLED
             mutablePartial.value = null
@@ -245,18 +256,49 @@ class FirebaseCloudStreamingClient @Inject constructor(
     }
 
     /**
-     * The dictionary's canonical terms as recognition-biasing hints, in
-     * the shape the relay accepts (its caps mirror the broker's): the
-     * words themselves plus the replacement side of each correction.
+     * Buffers one frame while the session is not ready to take it.
+     * Past the cap the stream is abandoned (the relay is too slow to go
+     * live for this dictation) and the fallback chain takes the full
+     * local capture. Caller holds [lock].
      */
-    private fun dictionaryKeywords(): List<String> {
-        val current = dictionary.dictionary.value
-        return (current.words + current.corrections.map { correction -> correction.replacement })
-            .map { term -> term.trim() }
-            .filter { term -> term.isNotEmpty() && term.length <= MAX_KEYWORD_CHARS }
-            .distinct()
-            .take(MAX_KEYWORDS)
+    private fun bufferPreReadyLocked(pcm: ByteArray) {
+        if (preReadyBytes + pcm.size > MAX_PRE_READY_BYTES) {
+            Log.d(TAG, "stream outcome=unavailable reason=relay-slow")
+            phase = Phase.SETTLED
+            session?.cancel()
+            session = null
+            outcome?.complete(CloudTranscriptionOutcome.Unavailable(reason = "relay-slow"))
+            return
+        }
+        preReadyAudio += pcm
+        preReadyBytes += pcm.size
     }
+
+    /** Takes the buffered frames and resets the buffer. Caller holds [lock]. */
+    private fun drainPreReadyLocked(): List<ByteArray> {
+        val buffered = preReadyAudio
+        preReadyAudio = mutableListOf()
+        preReadyBytes = 0
+        return buffered
+    }
+
+    /** Resets the pre-ready buffer and the finish flag. Caller holds [lock]. */
+    private fun resetBuffersLocked() {
+        preReadyAudio = mutableListOf()
+        preReadyBytes = 0
+        finishWhenReady = false
+    }
+
+    /**
+     * The dictionary's canonical terms in the shape the relay accepts
+     * (its caps mirror the broker's): at most [MAX_KEYWORDS], each at
+     * most [MAX_KEYWORD_CHARS] characters — an over-length entry is
+     * dropped rather than poisoning every call.
+     */
+    private fun dictionaryKeywords(): List<String> =
+        shapedDictionaryKeywords(dictionary)
+            .filter { term -> term.length <= MAX_KEYWORD_CHARS }
+            .take(MAX_KEYWORDS)
 
     private companion object {
         const val TAG: String = "FirebaseCloudStreaming"

@@ -1,16 +1,12 @@
 package com.shippopotamus.bloviate.data
 
 import android.util.Log
-import com.google.android.gms.tasks.Task
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.auth.FirebaseAuth
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -59,13 +55,17 @@ class OkHttpCloudStreamingGateway @Inject constructor() : CloudStreamingGateway 
     private suspend fun fetchIdToken(): String {
         val user = FirebaseAuth.getInstance().currentUser
             ?: throw CloudStreamingException(reason = "no-auth")
-        val result = awaitTask { user.getIdToken(false) }
+        val result = user.getIdToken(false).awaitTaskValue { exception ->
+            CloudStreamingException(reason = "token-error", cause = exception)
+        }
         return result.token ?: throw CloudStreamingException(reason = "no-auth")
     }
 
     private suspend fun fetchAppCheckToken(): String {
         val result = try {
-            awaitTask { FirebaseAppCheck.getInstance().getAppCheckToken(false) }
+            FirebaseAppCheck.getInstance().getAppCheckToken(false).awaitTaskValue { exception ->
+                CloudStreamingException(reason = "app-check", cause = exception)
+            }
         } catch (exception: CloudStreamingException) {
             throw exception
         } catch (exception: Exception) {
@@ -73,33 +73,6 @@ class OkHttpCloudStreamingGateway @Inject constructor() : CloudStreamingGateway 
         }
         return result.token
     }
-
-    /** Awaits a Firebase Task with the functions gateway's listener pattern. */
-    private suspend fun <T> awaitTask(taskFactory: () -> Task<T>): T =
-        suspendCancellableCoroutine { continuation ->
-            val task = try {
-                taskFactory()
-            } catch (exception: Exception) {
-                continuation.resumeWithException(
-                    CloudStreamingException(reason = "token-error", cause = exception),
-                )
-                return@suspendCancellableCoroutine
-            }
-            task.addOnCompleteListener { completed ->
-                if (!continuation.isActive) return@addOnCompleteListener
-                val value = completed.result
-                if (completed.isSuccessful && value != null) {
-                    continuation.resume(value)
-                } else {
-                    continuation.resumeWithException(
-                        CloudStreamingException(
-                            reason = "token-error",
-                            cause = completed.exception,
-                        ),
-                    )
-                }
-            }
-        }
 
     private class RelaySession(
         private val socket: WebSocket,
@@ -180,10 +153,16 @@ class OkHttpCloudStreamingGateway @Inject constructor() : CloudStreamingGateway 
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            // Every close settles the session if nothing else has: a
+            // clean close with no final frame (relay restart, an
+            // intermediary cut) must fail the stream to the fallback
+            // chain, never hang it.
             val pendingError = errorReason
             if (pendingError != null) {
                 settleFailure(pendingError)
-            } else if (code != CLOSE_NORMAL) {
+            } else if (code == CLOSE_NORMAL) {
+                settleFailure(REASON_RELAY_CLOSED)
+            } else {
                 settleFailure(reasonForCloseCode(code))
             }
         }
@@ -237,6 +216,7 @@ class OkHttpCloudStreamingGateway @Inject constructor() : CloudStreamingGateway 
             const val FRAME_ERROR: String = "error"
             const val REASON_RELAY_ERROR: String = "relay-error"
             const val REASON_RELAY_UNREACHABLE: String = "relay-unreachable"
+            const val REASON_RELAY_CLOSED: String = "relay-closed"
             const val REASON_EMPTY_TRANSCRIPT: String = "empty-transcript"
         }
     }

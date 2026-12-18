@@ -14,12 +14,18 @@ import org.junit.jupiter.api.Test
 
 class FirebaseCloudStreamingClientTest {
 
-    /** A gateway whose session the test drives through the listener. */
+    /** A gateway whose sessions the test drives through their listeners. */
     private class FakeGateway : CloudStreamingGateway {
         var keywords: List<String> = emptyList()
-        var listener: CloudStreamingGateway.Listener? = null
         var openFailure: CloudStreamingException? = null
-        val session = FakeSession()
+
+        /** When true, the listener hears ready before openSession returns the handle. */
+        var readyBeforeReturn: Boolean = false
+
+        val listeners = mutableListOf<CloudStreamingGateway.Listener>()
+        val sessions = mutableListOf<FakeSession>()
+        val listener: CloudStreamingGateway.Listener? get() = listeners.lastOrNull()
+        val session: FakeSession get() = sessions.last()
 
         inner class FakeSession : CloudStreamingGateway.Session {
             val audioSizes = mutableListOf<Int>()
@@ -45,8 +51,13 @@ class FirebaseCloudStreamingClientTest {
         ): CloudStreamingGateway.Session {
             openFailure?.let { throw it }
             this.keywords = keywords
-            this.listener = listener
-            return session
+            listeners += listener
+            val created = FakeSession()
+            sessions += created
+            if (readyBeforeReturn) {
+                listener.onReady("sess-early")
+            }
+            return created
         }
     }
 
@@ -182,5 +193,47 @@ class FirebaseCloudStreamingClientTest {
     fun `awaitOutcome with no stream returns null immediately`() = runTest {
         val client = clientIn(backgroundScope)
         assertNull(client.awaitOutcome())
+    }
+
+    @Test
+    fun `a stale session's late failure cannot settle the next stream`() = runTest {
+        val client = clientIn(backgroundScope)
+        client.begin()
+        runCurrent()
+        val staleListener = gateway.listeners[0]
+        staleListener.onReady("sess-1")
+        client.cancel()
+        runCurrent()
+
+        client.begin()
+        runCurrent()
+        gateway.listener?.onReady("sess-2")
+        // The first session's socket finally errors, after its stream
+        // was replaced: its listener is generation-stale and inert.
+        staleListener.onFailure("provider-unavailable")
+        runCurrent()
+
+        gateway.listener?.onFinal("second stream text")
+        assertEquals(
+            CloudTranscriptionOutcome.Transcribed(text = "second stream text"),
+            client.awaitOutcome(),
+        )
+    }
+
+    @Test
+    fun `audio offered in the ready-before-handle window is buffered, not dropped`() = runTest {
+        gateway.readyBeforeReturn = true
+        val client = clientIn(backgroundScope)
+        client.begin()
+        runCurrent()
+        // Ready fired inside openSession, before the handle was stored;
+        // the offer below lands in that window and must still stream.
+        client.offer(FloatArray(1_600))
+        runCurrent()
+        assertEquals(listOf(3_200), gateway.session.audioSizes)
+
+        client.requestFinish()
+        runCurrent()
+        assertEquals(true, gateway.session.finished)
     }
 }
