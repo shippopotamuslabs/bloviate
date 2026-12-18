@@ -68,7 +68,7 @@ android {
         minSdk = 34
         targetSdk = 36
         versionCode = derivedVersionCode
-        versionName = "1.2.0"
+        versionName = "1.2.1"
 
         buildConfigField("String", "GIT_SHA", "\"$gitShortSha\"")
 
