@@ -1,0 +1,1 @@
+{"dependencies":{"firebase-admin":"^14.0.0","ws":"^8.18.3"},"devDependencies":{"@types/node":"^22.0.0","@types/ws":"^8.5.0","typescript":"^7.0.0"},"engines":{"node":"22"},"main":"lib/index.js","name":"bloviate-asr-relay","private":true,"scripts":{"build":"tsc","start":"node lib/index.js","test":"node --test $(find lib -name '*.test.js' | sort)"}}
