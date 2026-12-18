@@ -1,0 +1,21 @@
+# Builds the ASR relay image from the REPO ROOT context (the relay
+# compiles the shared server core in shared/, so the Docker build
+# needs relay/ and shared/ side by side), pushes it to the same
+# Artifact Registry repo `gcloud run deploy --source` used, ready for
+# `gcloud run deploy --image`. Run from the repo root:
+#
+#   gcloud builds submit --config relay/cloudbuild.yaml .
+#   gcloud run deploy bloviate-asr-relay \
+#     --image us-central1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/bloviate-asr-relay:latest \
+#     ... (flags in relay/README.md)
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - relay/Dockerfile
+      - -t
+      - us-central1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/bloviate-asr-relay:latest
+      - .
+images:
+  - us-central1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/bloviate-asr-relay:latest

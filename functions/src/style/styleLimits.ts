@@ -14,7 +14,7 @@
  *   shared with generateCustomStyle and updated transactionally after the flow —
  *   success or model-failure — by the summed normalized tokens of every attempt.
  */
-import { addNormalizedTokensToUsage, reserveFairUseSlot } from "./fairUseLimits";
+import { addNormalizedTokensToUsage, reserveFairUseSlot } from "../fairUseLimits";
 
 export const MAX_STYLE_CALLS_PER_DAY = 200;
 export const MAX_STYLE_CALLS_PER_MONTH = 2_000;

@@ -68,6 +68,10 @@ name: CI
         description: "Run functions-tests even if no functions paths changed (manual fallback)"
         type: boolean
         default: false
+      force_relay_tests:
+        description: "Run relay-tests even if no relay paths changed (manual fallback)"
+        type: boolean
+        default: false
 
 # Cancel superseded PR/push runs. Schedule runs are never cancelled;
 # the event is part of the group so a push can never cancel a nightly
@@ -103,6 +107,7 @@ jobs:
     if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' ) && (github.event.action != 'edited' || github.event.changes.base != null)
     outputs:
       functions: ${{ steps.filter.outputs.functions }}
+      relay: ${{ steps.filter.outputs.relay }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -111,9 +116,14 @@ jobs:
           filters: |
             functions:
               - 'functions/**/*'
+              - 'shared/**/*'
               - 'firestore.rules'
               - 'storage.rules'
               - 'firebase.json'
+              - '.github/workflows/ci.yml'
+            relay:
+              - 'relay/**/*'
+              - 'shared/**/*'
               - '.github/workflows/ci.yml'
 
   # ---------------------------------------------------------------------
@@ -299,6 +309,35 @@ jobs:
           --project demo-bloviate-rules
           --only firestore,storage
           "npm --prefix functions run test:emulator"
+
+  # Relay tests (BLO-235): the Cloud Run ASR relay's node:test suite.
+  # The relay suite is the other half of the shared-core contract — its
+  # protocol and quota tests pin the same shared cores the functions
+  # suite pins — so it is path-gated on shared/** as well. No emulator
+  # leg: the suite fakes its Firebase surfaces.
+  relay-tests:
+    name: relay-tests
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: >-
+      ${{ !cancelled() && (
+        github.event_name == 'schedule' ||
+        (github.event_name == 'pull_request' && needs.changes.outputs.relay == 'true') ||
+        (github.event_name == 'workflow_dispatch' && inputs.force_relay_tests)
+      ) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - name: Build and test relay
+        working-directory: relay
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm test
 
   # assemble-release (stage test; feeds distribute-internal).
   # Retiered 2026-10-24 (Sean's CI philosophy): the signed release build

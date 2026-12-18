@@ -1,0 +1,12 @@
+# Allowlist for the one root-context build in this repo: the ASR relay
+# image (relay/Dockerfile via relay/cloudbuild.yaml). Everything is
+# excluded except relay/ and shared/ — in particular no local signing
+# material (keystore.properties, *.jks, *.keystore, .keystore/) or
+# other local-only files ever enter the Cloud Build context.
+*
+!relay
+!relay/**
+!shared
+!shared/**
+relay/node_modules
+relay/lib
