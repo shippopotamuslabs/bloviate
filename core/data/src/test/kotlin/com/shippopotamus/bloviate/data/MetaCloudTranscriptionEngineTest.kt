@@ -3,6 +3,7 @@ package com.shippopotamus.bloviate.data
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionOutcome
 import com.shippopotamus.bloviate.domain.model.PersonalDictionary
 import com.shippopotamus.bloviate.domain.model.ProcessingMode
+import com.shippopotamus.bloviate.testing.FakeCloudStreamingPort
 import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionPort
 import com.shippopotamus.bloviate.testing.FakeDictionaryPort
 import kotlinx.coroutines.test.runTest
@@ -20,7 +21,8 @@ class MetaCloudTranscriptionEngineTest {
             corrections = listOf(PersonalDictionary.Correction(heardAs = "perikit", replacement = "Parakeet")),
         ),
     )
-    private val engine = MetaCloudTranscriptionEngine(fakeCloudPort, fakeDictionary)
+    private val fakeStreaming = FakeCloudStreamingPort()
+    private val engine = MetaCloudTranscriptionEngine(fakeCloudPort, fakeStreaming, fakeDictionary)
 
     @Test
     fun `mode is cloud`() {
@@ -32,6 +34,35 @@ class MetaCloudTranscriptionEngineTest {
         val text = engine.transcribe(FloatArray(1_600))
 
         assertEquals("cloud text", text)
+    }
+
+    @Test
+    fun `a streamed transcript wins and the one-shot broker is not called`() = runTest {
+        fakeStreaming.nextOutcome = CloudTranscriptionOutcome.Transcribed(text = "streamed text")
+
+        val text = engine.transcribe(FloatArray(1_600))
+
+        assertEquals("streamed text", text)
+        assertTrue(fakeCloudPort.transcribeCalls.isEmpty())
+    }
+
+    @Test
+    fun `a failed stream falls back to the one-shot broker`() = runTest {
+        fakeStreaming.nextOutcome = CloudTranscriptionOutcome.Unavailable(reason = "provider-unavailable")
+
+        val text = engine.transcribe(FloatArray(1_600))
+
+        assertEquals("cloud text", text)
+        assertEquals(1, fakeCloudPort.transcribeCalls.size)
+    }
+
+    @Test
+    fun `the stream outcome is consumed once and a retry goes one-shot`() = runTest {
+        fakeStreaming.nextOutcome = CloudTranscriptionOutcome.Transcribed(text = "streamed text")
+
+        assertEquals("streamed text", engine.transcribe(FloatArray(1_600)))
+        assertEquals("cloud text", engine.transcribe(FloatArray(1_600)))
+        assertEquals(1, fakeCloudPort.transcribeCalls.size)
     }
 
     @Test

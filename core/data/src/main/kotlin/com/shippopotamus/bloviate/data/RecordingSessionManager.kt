@@ -12,6 +12,7 @@ import com.shippopotamus.bloviate.domain.model.RecordingSessionState
 import com.shippopotamus.bloviate.application.port.ActiveModelStorePort
 import com.shippopotamus.bloviate.application.port.AudioCapturePort
 import com.shippopotamus.bloviate.application.port.MicPermissionPort
+import com.shippopotamus.bloviate.application.port.CloudStreamingPort
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionPort
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionStatus
 import com.shippopotamus.bloviate.application.port.ProcessingModePreferencePort
@@ -73,6 +74,7 @@ class RecordingSessionManager @Inject constructor(
     private val micPermission: MicPermissionPort,
     private val modePreference: ProcessingModePreferencePort,
     private val cloudTranscription: CloudTranscriptionPort,
+    private val cloudStreaming: CloudStreamingPort,
     private val sessionScope: CoroutineScope,
 ) : RecordingSessionPort {
 
@@ -146,6 +148,13 @@ class RecordingSessionManager @Inject constructor(
             captureJob = sessionScope.launch { collectCapture() }
             levelJob = sessionScope.launch { runLevelTicker() }
         }
+        // BLO-235: in cloud mode the dictation streams live to the ASR
+        // relay alongside the local capture. begin() never blocks and
+        // the local buffer stays authoritative — a stream that fails
+        // only loses itself.
+        if (modePreference.selectedMode.value == ProcessingMode.CLOUD) {
+            cloudStreaming.begin()
+        }
         Log.d(TAG, "Recording started")
     }
 
@@ -209,6 +218,9 @@ class RecordingSessionManager @Inject constructor(
         try {
             audioCapture.chunks().collect { chunk ->
                 val autoFinish = synchronized(stateLock) { appendChunkLocked(chunk) }
+                // The same chunk object the transcription buffer holds;
+                // the stream encodes its own copy and never mutates it.
+                cloudStreaming.offer(chunk)
                 if (autoFinish != null) {
                     Log.d(TAG, "Auto-finish ($autoFinish); finishing as a stop")
                     finishRecording(autoFinish)
@@ -294,9 +306,14 @@ class RecordingSessionManager @Inject constructor(
         val completionToResolve: CompletableDeferred<StopResult>?
         val trimmed: FloatArray
         val discarded: Boolean
+        // BLO-235 stream hand-off for the call that actually finalizes:
+        // true = end the turn, false = discard the stream, null = this
+        // call finalized nothing (idempotent repeats).
+        var streamFinish: Boolean? = null
         synchronized(stateLock) {
             if (!recording) return
             recording = false
+            streamFinish = !discardOnFinish
             captureJob = null
             levelJob?.cancel()
             levelJob = null
@@ -314,6 +331,11 @@ class RecordingSessionManager @Inject constructor(
             }
             completionToResolve = completion
             publishIdleOrUnavailableLocked()
+        }
+        when (streamFinish) {
+            true -> cloudStreaming.requestFinish()
+            false -> cloudStreaming.cancel()
+            null -> Unit
         }
         if (discarded) {
             completionToResolve?.cancel()

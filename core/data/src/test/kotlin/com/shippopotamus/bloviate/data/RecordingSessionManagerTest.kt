@@ -6,6 +6,7 @@ import com.shippopotamus.bloviate.domain.model.RecordingSessionState
 import com.shippopotamus.bloviate.testing.FakeAudioCapturePort
 import com.shippopotamus.bloviate.testing.FakeMicPermissionPort
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionStatus
+import com.shippopotamus.bloviate.testing.FakeCloudStreamingPort
 import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionPort
 import com.shippopotamus.bloviate.testing.FakeProcessingModePreferencePort
 import com.shippopotamus.bloviate.testing.FakeActiveModelStorePort
@@ -27,6 +28,7 @@ class RecordingSessionManagerTest {
     private val fakeMicPermission = FakeMicPermissionPort()
     private val fakeModePreference = FakeProcessingModePreferencePort()
     private val fakeCloudTranscription = FakeCloudTranscriptionPort()
+    private val fakeCloudStreaming = FakeCloudStreamingPort()
 
     @Test
     fun `state is unavailable until the model is ready and the mic is granted`() = runTest {
@@ -349,6 +351,66 @@ class RecordingSessionManagerTest {
         assertEquals(RecordingSessionState.Unavailable, session.state.value)
     }
 
+    @Test
+    fun `cloud mode streams the recording lifecycle alongside the capture`() = runTest {
+        val session = createSession()
+        makeAvailable()
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        runCurrent()
+
+        session.start()
+        runCurrent()
+        assertEquals(1, fakeCloudStreaming.beginCallCount)
+
+        fakeCapture.emit(loudChunk(milliseconds = 100))
+        runCurrent()
+        assertEquals(listOf(1_600), fakeCloudStreaming.offeredSampleCounts)
+
+        session.stop()
+        runCurrent()
+        assertEquals(1, fakeCloudStreaming.finishCallCount)
+        assertEquals(0, fakeCloudStreaming.cancelCallCount)
+    }
+
+    @Test
+    fun `cloud mode cancel discards the stream without finishing it`() = runTest {
+        val session = createSession()
+        makeAvailable()
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        runCurrent()
+
+        session.start()
+        runCurrent()
+        fakeCapture.emit(loudChunk(milliseconds = 100))
+        runCurrent()
+        session.cancel()
+        runCurrent()
+
+        assertEquals(1, fakeCloudStreaming.cancelCallCount)
+        assertEquals(0, fakeCloudStreaming.finishCallCount)
+    }
+
+    @Test
+    fun `on-device mode never touches the stream`() = runTest {
+        val session = createSession()
+        makeAvailable()
+        runCurrent()
+
+        session.start()
+        runCurrent()
+        fakeCapture.emit(loudChunk(milliseconds = 100))
+        runCurrent()
+        session.stop()
+        runCurrent()
+
+        // No stream lifecycle runs on-device. (Chunks are still offered
+        // to the port, which stays idle and drops them — the session
+        // cannot know a stream matters until cloud mode begins one.)
+        assertEquals(0, fakeCloudStreaming.beginCallCount)
+        assertEquals(0, fakeCloudStreaming.finishCallCount)
+        assertEquals(0, fakeCloudStreaming.cancelCallCount)
+    }
+
     private fun makeAvailable() {
         fakeModelStore.setReady()
         fakeMicPermission.setGranted(true)
@@ -361,6 +423,7 @@ class RecordingSessionManagerTest {
             micPermission = fakeMicPermission,
             modePreference = fakeModePreference,
             cloudTranscription = fakeCloudTranscription,
+            cloudStreaming = fakeCloudStreaming,
             sessionScope = scope,
         )
 

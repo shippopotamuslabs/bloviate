@@ -12,11 +12,13 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +59,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -121,6 +124,10 @@ private const val ERROR_DISPLAY_MS: Long = 1_500L
  * to read.
  */
 private const val NOT_STYLED_DISPLAY_MS: Long = 3_000L
+
+/** BLO-235 live-partial caption bounds: a confidence signal, not a reading surface. */
+private val PARTIAL_CAPTION_MAX_WIDTH: Dp = 280.dp
+private const val PARTIAL_CAPTION_MAX_LINES: Int = 2
 
 /**
  * Widest elapsed readout the recording bar can show (ENC-162): the
@@ -222,8 +229,10 @@ internal fun recordingRowWidthDp(renderParams: BubbleRenderParams): Float =
  * bubble in place — no window recreation.
  */
 @Composable
+@Suppress("LongParameterList") // Fully state-hoisted bar: one input per rendered element, by design.
 fun BubbleContent(
     barState: RecordingBarState,
+    livePartialText: String? = null,
     waveformLevels: () -> List<Float>,
     inDismissZone: Boolean,
     onTap: () -> Unit = {},
@@ -276,19 +285,35 @@ fun BubbleContent(
                 onDragEnd = onDragEnd,
                 onDragCancel = onDragCancel,
             )
-            is RecordingBarState.Recording -> RecordingBar(
-                elapsedMs = barState.elapsedMs,
-                waveformLevels = waveformLevels,
-                inDismissZone = inDismissZone,
-                appearance = appearance,
-                renderParams = renderParams,
-                onCancelRecording = onCancelRecording,
-                onSendRecording = onSendRecording,
-                onDragStart = onDragStart,
-                onDrag = onDrag,
-                onDragEnd = onDragEnd,
-                onDragCancel = onDragCancel,
-            )
+            is RecordingBarState.Recording -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                RecordingBar(
+                    elapsedMs = barState.elapsedMs,
+                    waveformLevels = waveformLevels,
+                    inDismissZone = inDismissZone,
+                    appearance = appearance,
+                    renderParams = renderParams,
+                    onCancelRecording = onCancelRecording,
+                    onSendRecording = onSendRecording,
+                    onDragStart = onDragStart,
+                    onDrag = onDrag,
+                    onDragEnd = onDragEnd,
+                    onDragCancel = onDragCancel,
+                )
+                // BLO-235: the live cloud partial rides under the bar in
+                // its own pill, outside RecordingBar — partials arrive at
+                // provider cadence, and the bar's frame-clock redraw must
+                // not be recomposed by them (ENC-162). Display-only: the
+                // text is never inserted and never styled.
+                if (!livePartialText.isNullOrBlank()) {
+                    LivePartialCaption(
+                        text = livePartialText,
+                        appearance = appearance,
+                        modifier = Modifier.padding(top = BloviateSpacing.s8),
+                    )
+                }
+            }
             RecordingBarState.Transcribing,
             RecordingBarState.Polishing,
             -> ProcessingBar(
@@ -808,6 +833,42 @@ private fun NotStyledPill(
                 style = MaterialTheme.typography.labelLarge,
             )
         }
+    }
+}
+
+/**
+ * The live cloud partial under the recording bar (BLO-235): the
+ * provider's cumulative in-progress transcript in the bar family's pill
+ * shape. Capped at two lines — it is a confidence signal, not a reading
+ * surface — and gone the moment the stream settles.
+ */
+@Composable
+private fun LivePartialCaption(
+    text: String,
+    appearance: BubbleAppearance,
+    modifier: Modifier = Modifier,
+) {
+    val tint = appearance.tint.tintColors()
+    val description = stringResource(R.string.bubble_live_partial_description)
+    Surface(
+        modifier = modifier
+            .widthIn(max = PARTIAL_CAPTION_MAX_WIDTH)
+            .semantics { contentDescription = description },
+        shape = appearance.shape.barShape(),
+        color = tint.container,
+        contentColor = tint.content,
+        shadowElevation = BUBBLE_ELEVATION,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = PARTIAL_CAPTION_MAX_LINES,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(
+                horizontal = BloviateSpacing.s16,
+                vertical = BloviateSpacing.s8,
+            ),
+        )
     }
 }
 

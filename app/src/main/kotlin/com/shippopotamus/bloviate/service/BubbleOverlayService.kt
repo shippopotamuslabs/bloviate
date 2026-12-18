@@ -41,6 +41,7 @@ import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.RecordingBarState
 import com.shippopotamus.bloviate.domain.model.ScreenBounds
 import com.shippopotamus.bloviate.application.port.ActiveModelStorePort
+import com.shippopotamus.bloviate.application.port.CloudStreamingPort
 import com.shippopotamus.bloviate.application.port.BubbleOverlayAccessPort
 import com.shippopotamus.bloviate.application.port.BubbleServiceStatePort
 import com.shippopotamus.bloviate.application.port.EnginePreferencePort
@@ -158,6 +159,9 @@ class BubbleOverlayService : Service() {
     lateinit var transcriptionEngine: TranscriptionEngine
 
     @Inject
+    lateinit var cloudStreaming: CloudStreamingPort
+
+    @Inject
     lateinit var micPermission: MicPermissionPort
 
     @Inject
@@ -203,6 +207,12 @@ class BubbleOverlayService : Service() {
     private val inDismissZone = mutableStateOf(false)
     private var recordingController: BubbleRecordingController? = null
     private val barStateSnapshot = mutableStateOf<RecordingBarState>(RecordingBarState.Idle)
+
+    // BLO-235: the live cloud partial, mirrored into a snapshot like the
+    // bar state so the caption renders from Compose state. Display-only:
+    // the text is the provider's in-progress transcript, never an input
+    // to insertion or styling.
+    private val partialSnapshot = mutableStateOf<String?>(null)
 
     // Engine warming (ENC-126): while the effective engine's model is
     // present but the initial warm-up has not completed, the bubble
@@ -294,6 +304,9 @@ class BubbleOverlayService : Service() {
                     observeBubbleVisibility.onBarActivityChanged(state != RecordingBarState.Idle)
                 if (deferredCommand != null) applyCommand(deferredCommand)
             }
+        }
+        serviceScope.launch {
+            cloudStreaming.partialText.collect { partial -> partialSnapshot.value = partial }
         }
         serviceScope.launch {
             observeBubbleVisibility().collect { command -> applyCommand(command) }
@@ -639,6 +652,7 @@ class BubbleOverlayService : Service() {
             BloviateTheme {
                 BubbleContent(
                     barState = barStateSnapshot.value,
+                    livePartialText = partialSnapshot.value,
                     waveformLevels = controller.waveform::levels,
                     inDismissZone = inDismissZone.value,
                     engineWarming = warmingSnapshot.value,
