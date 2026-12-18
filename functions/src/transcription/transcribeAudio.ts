@@ -186,13 +186,30 @@ export function createCloudTranscriptionStatusHandler(
  * as the `audio` part. PUSH_TO_TALK only — the client delimits the turn,
  * so the endpoint returns one transcript for the whole utterance.
  */
-async function fetchMetaTranscription(
+/**
+ * Meta's Transcribe Request payload, typed so the schema-required
+ * fields are structurally mandatory: omitting one is a compile error,
+ * not a live 400. (The BLO-234 payload was an untyped record and
+ * dropped `audioEncoding`, which Meta requires with no default —
+ * verified live 2026-12-17, BLO-235.)
+ */
+export type MetaTranscribeRequest = {
+  model: string;
+  audioEncoding: "WAV";
+  mode: "PUSH_TO_TALK";
+  languageBias: string[];
+  keywords?: string[];
+};
+
+export async function fetchMetaTranscription(
   apiKey: string,
   wav: Buffer,
   keywords: string[],
+  fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<string> {
-  const requestPayload: Record<string, unknown> = {
+  const requestPayload: MetaTranscribeRequest = {
     model: META_MODEL,
+    audioEncoding: "WAV",
     mode: "PUSH_TO_TALK",
     languageBias: ["English"],
   };
@@ -205,7 +222,7 @@ async function fetchMetaTranscription(
     new Blob([JSON.stringify(requestPayload)], { type: "application/json" }),
   );
   form.append("audio", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "audio.wav");
-  const response = await fetch(META_TRANSCRIBE_URL, {
+  const response = await fetchImpl(META_TRANSCRIBE_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}` },
     body: form,
