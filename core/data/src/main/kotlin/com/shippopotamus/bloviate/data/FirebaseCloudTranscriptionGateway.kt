@@ -2,6 +2,7 @@ package com.shippopotamus.bloviate.data
 
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import javax.inject.Inject
@@ -18,6 +19,7 @@ class FirebaseCloudTranscriptionGateway @Inject constructor() : CloudTranscripti
     override suspend fun callTranscribeAudio(audioBase64: String, keywords: List<String>): String {
         val data = callCallable(
             functionName = TRANSCRIBE_FUNCTION_NAME,
+            timeoutSeconds = TRANSCRIBE_TIMEOUT_SECONDS,
             payload = mapOf(
                 "audioBase64" to audioBase64,
                 "format" to AUDIO_FORMAT,
@@ -33,16 +35,26 @@ class FirebaseCloudTranscriptionGateway @Inject constructor() : CloudTranscripti
     override suspend fun callCloudTranscriptionStatus(): Boolean {
         val data = callCallable(
             functionName = STATUS_FUNCTION_NAME,
+            timeoutSeconds = STATUS_TIMEOUT_SECONDS,
             payload = emptyMap<String, Any>(),
         )
         val payload = data as? Map<*, *>
         return payload?.get("configured") as? Boolean ?: false
     }
 
-    private suspend fun callCallable(functionName: String, payload: Map<String, Any>): Any? {
+    private suspend fun callCallable(
+        functionName: String,
+        timeoutSeconds: Long,
+        payload: Map<String, Any>,
+    ): Any? {
         return try {
             suspendCancellableCoroutine<Any?> { continuation ->
+                // A hung broker must fail in bounded time: the caller is
+                // suspended on this call, and dictation's local fallback
+                // waits for the answer (deadline-exceeded maps to
+                // unreachable in the client, like any transport failure).
                 functions.getHttpsCallable(functionName)
+                    .apply { setTimeout(timeoutSeconds, TimeUnit.SECONDS) }
                     .call(payload)
                     .addOnCompleteListener { task ->
                         if (!continuation.isActive) return@addOnCompleteListener
@@ -85,5 +97,7 @@ class FirebaseCloudTranscriptionGateway @Inject constructor() : CloudTranscripti
         const val TRANSCRIBE_FUNCTION_NAME: String = "transcribeAudio"
         const val STATUS_FUNCTION_NAME: String = "cloudTranscriptionStatus"
         const val AUDIO_FORMAT: String = "wav"
+        const val TRANSCRIBE_TIMEOUT_SECONDS: Long = 90
+        const val STATUS_TIMEOUT_SECONDS: Long = 15
     }
 }
