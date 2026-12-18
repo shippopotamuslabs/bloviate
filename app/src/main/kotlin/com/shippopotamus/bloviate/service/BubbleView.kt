@@ -59,14 +59,17 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.shippopotamus.bloviate.R
 import com.shippopotamus.bloviate.domain.diagnostics.CadenceCounters
 import com.shippopotamus.bloviate.domain.evaluator.BubbleAppearanceMath
 import com.shippopotamus.bloviate.domain.evaluator.ElapsedTimeFormatter
+import com.shippopotamus.bloviate.domain.evaluator.PartialCaptionWindow
 import com.shippopotamus.bloviate.domain.evaluator.WaveformHistory
 import com.shippopotamus.bloviate.domain.model.AutoFinishReason
 import com.shippopotamus.bloviate.domain.model.BubbleAppearance
@@ -128,6 +131,14 @@ private const val NOT_STYLED_DISPLAY_MS: Long = 3_000L
 /** BLO-235 live-partial caption bounds: a confidence signal, not a reading surface. */
 private val PARTIAL_CAPTION_MAX_WIDTH: Dp = 280.dp
 private const val PARTIAL_CAPTION_MAX_LINES: Int = 2
+
+/**
+ * The caption's horizontal content padding (BLO-238): one constant
+ * feeds both the layout padding and the tail window's measurement
+ * width, so the measured line count always matches the laid-out
+ * caption.
+ */
+private val PARTIAL_CAPTION_HORIZONTAL_PADDING: Dp = BloviateSpacing.s16
 
 /**
  * Widest elapsed readout the recording bar can show (ENC-162): the
@@ -851,6 +862,13 @@ private fun NotStyledPill(
  * provider's cumulative in-progress transcript in the bar family's pill
  * shape. Capped at two lines — it is a confidence signal, not a reading
  * surface — and gone the moment the stream settles.
+ *
+ * The visible window is the partial's TAIL (BLO-238): once the partial
+ * outgrows the two-line budget, the head drops away behind an ellipsis
+ * marker so the newest words are always the ones showing, instead of
+ * the caption freezing on the opening words. The window is computed
+ * with a real text measurement at the caption's width and style, so
+ * the budget is exact rather than estimated.
  */
 @Composable
 private fun LivePartialCaption(
@@ -860,6 +878,21 @@ private fun LivePartialCaption(
 ) {
     val tint = appearance.tint.tintColors()
     val description = stringResource(R.string.bubble_live_partial_description)
+    val style = MaterialTheme.typography.bodySmall
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val contentMaxWidthPx = with(density) {
+        (PARTIAL_CAPTION_MAX_WIDTH - PARTIAL_CAPTION_HORIZONTAL_PADDING * 2).roundToPx()
+    }
+    val displayText = remember(text, contentMaxWidthPx, style) {
+        PartialCaptionWindow.tail(text) { candidate ->
+            textMeasurer.measure(
+                text = candidate,
+                style = style,
+                constraints = Constraints(maxWidth = contentMaxWidthPx),
+            ).lineCount <= PARTIAL_CAPTION_MAX_LINES
+        }
+    }
     Surface(
         modifier = modifier
             .widthIn(max = PARTIAL_CAPTION_MAX_WIDTH)
@@ -870,12 +903,12 @@ private fun LivePartialCaption(
         shadowElevation = BUBBLE_ELEVATION,
     ) {
         Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
+            text = displayText,
+            style = style,
             maxLines = PARTIAL_CAPTION_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(
-                horizontal = BloviateSpacing.s16,
+                horizontal = PARTIAL_CAPTION_HORIZONTAL_PADDING,
                 vertical = BloviateSpacing.s8,
             ),
         )
@@ -1178,6 +1211,22 @@ private fun BubbleContentRecordingPreview() {
     PreviewTheme {
         BubbleContent(
             barState = RecordingBarState.Recording(elapsedMs = 7_000L),
+            waveformLevels = { PREVIEW_LEVELS },
+            inDismissZone = false,
+        )
+    }
+}
+
+@Suppress("UnusedPrivateMember") // Invoked by the IDE preview renderer, not from code.
+@Preview(name = "Recording - long live partial shows the tail", showBackground = true)
+@Composable
+private fun BubbleContentRecordingLongPartialPreview() {
+    PreviewTheme {
+        BubbleContent(
+            barState = RecordingBarState.Recording(elapsedMs = 34_000L),
+            livePartialText = "so the thing about the quarterly numbers is that they only " +
+                "make sense once you look at what the field team actually shipped in November " +
+                "and the newest words are the ones that matter here",
             waveformLevels = { PREVIEW_LEVELS },
             inDismissZone = false,
         )
