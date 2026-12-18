@@ -1,3 +1,1 @@
-New: cloud transcription, if you want it.
-On-device dictation is still the default. The new Transcription card in Setup lets you pick Cloud (Meta) instead: audio goes to Meta to transcribe, no big model download, needs internet. If the cloud can't be reached, your phone's model takes over.
-Cloud is opt-in and needs a service key that isn't in this build yet, so the card will say it isn't set up. On-device dictation works exactly as before.
+Cloud dictation now streams. With Cloud (Meta) on, your words appear under the bubble as you speak and the finished text lands when you stop. Long dictations past the old three-and-a-half-minute cloud limit work too. If the stream can't run, Bloviate falls back to the one-shot cloud call, then to on-device — a dictation is never lost. This also fixes cloud transcription failing against the live service in 1.1.0.
