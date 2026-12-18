@@ -403,10 +403,10 @@ class RecordingSessionManagerTest {
         session.stop()
         runCurrent()
 
-        // No stream lifecycle runs on-device. (Chunks are still offered
-        // to the port, which stays idle and drops them — the session
-        // cannot know a stream matters until cloud mode begins one.)
+        // No stream lifecycle runs on-device: only a recording that
+        // began a stream offers chunks to it or ends it.
         assertEquals(0, fakeCloudStreaming.beginCallCount)
+        assertTrue(fakeCloudStreaming.offeredSampleCounts.isEmpty())
         assertEquals(0, fakeCloudStreaming.finishCallCount)
         assertEquals(0, fakeCloudStreaming.cancelCallCount)
     }

@@ -82,6 +82,9 @@ class RecordingSessionManager @Inject constructor(
     private var inputsAvailable: Boolean = false
     private var recording: Boolean = false
     private var discardOnFinish: Boolean = false
+
+    /** Whether the active recording began a cloud stream (BLO-235). Guarded by [stateLock]. */
+    private var streamBegun: Boolean = false
     private var chunks: MutableList<FloatArray> = mutableListOf()
     private var totalSamples: Int = 0
     private var silentSamples: Long = 0L
@@ -135,6 +138,7 @@ class RecordingSessionManager @Inject constructor(
             }
             recording = true
             discardOnFinish = false
+            streamBegun = modePreference.selectedMode.value == ProcessingMode.CLOUD
             chunks = mutableListOf()
             totalSamples = 0
             silentSamples = 0L
@@ -152,7 +156,7 @@ class RecordingSessionManager @Inject constructor(
         // relay alongside the local capture. begin() never blocks and
         // the local buffer stays authoritative — a stream that fails
         // only loses itself.
-        if (modePreference.selectedMode.value == ProcessingMode.CLOUD) {
+        if (streamBegun) {
             cloudStreaming.begin()
         }
         Log.d(TAG, "Recording started")
@@ -217,10 +221,16 @@ class RecordingSessionManager @Inject constructor(
     private suspend fun collectCapture() {
         try {
             audioCapture.chunks().collect { chunk ->
-                val autoFinish = synchronized(stateLock) { appendChunkLocked(chunk) }
+                var begun = false
+                val autoFinish = synchronized(stateLock) {
+                    begun = streamBegun
+                    appendChunkLocked(chunk)
+                }
                 // The same chunk object the transcription buffer holds;
                 // the stream encodes its own copy and never mutates it.
-                cloudStreaming.offer(chunk)
+                if (begun) {
+                    cloudStreaming.offer(chunk)
+                }
                 if (autoFinish != null) {
                     Log.d(TAG, "Auto-finish ($autoFinish); finishing as a stop")
                     finishRecording(autoFinish)
@@ -313,7 +323,9 @@ class RecordingSessionManager @Inject constructor(
         synchronized(stateLock) {
             if (!recording) return
             recording = false
-            streamFinish = !discardOnFinish
+            // Only a recording that began a stream ends one.
+            streamFinish = if (streamBegun) !discardOnFinish else null
+            streamBegun = false
             captureJob = null
             levelJob?.cancel()
             levelJob = null
