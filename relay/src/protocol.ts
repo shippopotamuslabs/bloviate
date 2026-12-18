@@ -29,8 +29,9 @@
  *   discards the session: no final is produced and nothing is inserted.
  */
 
-export const MAX_KEYWORDS = 100;
-export const MAX_KEYWORD_CHARS = 64;
+import { normalizeKeywords } from "../../shared/src/keywords";
+
+export { MAX_KEYWORD_CHARS, MAX_KEYWORDS } from "../../shared/src/keywords";
 
 export type ClientFrame =
   | { type: "start"; keywords: string[] }
@@ -71,25 +72,16 @@ export function parseClientFrame(text: string): ClientFrame | null {
       if (keys.length > 0 || !Array.isArray(frame.keywords)) {
         return null;
       }
-      const keywords: string[] = [];
-      for (const term of frame.keywords) {
-        if (typeof term !== "string") {
-          return null;
-        }
-        const trimmed = term.trim();
-        if (trimmed.length === 0) {
-          continue;
-        }
-        if (trimmed.length > MAX_KEYWORD_CHARS || keywords.length >= MAX_KEYWORDS) {
-          // Mirror the broker: an over-limit term rejects the request
-          // rather than silently biasing on a truncated vocabulary.
-          return null;
-        }
-        if (!keywords.includes(trimmed)) {
-          keywords.push(trimmed);
-        }
+      // Caps and shaping are the shared core's (shared/src/keywords),
+      // identical to the one-shot broker's parser: trim first, caps
+      // apply to the trimmed term, duplicates removed. An over-limit
+      // vocabulary rejects the frame rather than silently biasing on
+      // a truncated list.
+      const normalized = normalizeKeywords(frame.keywords);
+      if (!normalized.ok) {
+        return null;
       }
-      return { type: "start", keywords };
+      return { type: "start", keywords: normalized.keywords };
     }
     case "finish":
     case "cancel":

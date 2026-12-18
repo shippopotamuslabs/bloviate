@@ -1,1 +1,1 @@
-{"compilerOptions":{"esModuleInterop":true,"module":"commonjs","outDir":"lib","resolveJsonModule":true,"rootDir":"src","strict":true,"target":"ES2022"},"include":["src"]}
+{"compilerOptions":{"esModuleInterop":true,"module":"commonjs","outDir":"lib","resolveJsonModule":true,"rootDir":"..","strict":true,"target":"ES2022"},"include":["src","../shared/src"]}

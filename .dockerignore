@@ -1,0 +1,20 @@
+# Docker build context exclusions for the one root-context build in
+# this repo: the ASR relay image (relay/Dockerfile via
+# relay/cloudbuild.yaml), which needs only relay/ and shared/.
+.git
+**/node_modules
+**/lib
+.gradle
+.kotlin
+**/build
+app
+core
+third_party
+contracts
+design
+distribution
+docs
+functions
+scripts
+config
+gradle
