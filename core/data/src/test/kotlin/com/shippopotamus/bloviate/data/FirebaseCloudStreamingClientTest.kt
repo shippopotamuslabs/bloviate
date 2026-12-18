@@ -221,6 +221,28 @@ class FirebaseCloudStreamingClientTest {
     }
 
     @Test
+    fun `begin replaces a stale stream instead of being blocked by it`() = runTest {
+        val client = clientIn(backgroundScope)
+        client.begin()
+        runCurrent()
+        gateway.listener?.onReady("sess-1")
+        // The first stream is never consumed (its dictation vanished
+        // down a path that skipped the engine). A new begin must not
+        // be blocked by it.
+        client.begin()
+        runCurrent()
+        assertEquals(true, gateway.sessions[0].cancelled)
+        assertEquals(2, gateway.sessions.size)
+
+        gateway.listener?.onReady("sess-2")
+        gateway.listener?.onFinal("fresh text")
+        assertEquals(
+            CloudTranscriptionOutcome.Transcribed(text = "fresh text"),
+            client.awaitOutcome(),
+        )
+    }
+
+    @Test
     fun `audio offered in the ready-before-handle window is buffered, not dropped`() = runTest {
         gateway.readyBeforeReturn = true
         val client = clientIn(backgroundScope)

@@ -61,8 +61,11 @@ class FirebaseCloudStreamingClient @Inject constructor(
         val gen: Int
         synchronized(lock) {
             if (phase != Phase.IDLE) {
-                Log.d(TAG, "stream begin outcome=ignored reason=already-active")
-                return
+                // A stale stream from an earlier dictation can never
+                // block this one: abandon it (its outcome completes as
+                // replaced) and start fresh.
+                Log.d(TAG, "stream begin outcome=replaced reason=stale-stream")
+                teardownLocked()
             }
             phase = Phase.CONNECTING
             generation += 1
@@ -78,8 +81,6 @@ class FirebaseCloudStreamingClient @Inject constructor(
                     return@launch
                 }
                 val opened = gateway.openSession(dictionaryKeywords(), listenerFor(gen))
-                var flush: List<ByteArray> = emptyList()
-                var toFinish = false
                 var unwanted = false
                 synchronized(lock) {
                     if (gen != generation || phase == Phase.IDLE || phase == Phase.SETTLED) {
@@ -89,10 +90,10 @@ class FirebaseCloudStreamingClient @Inject constructor(
                     } else {
                         session = opened
                         if (phase == Phase.LIVE) {
-                            // Ready raced the handle: the buffer is
-                            // still queued, so flush it from here.
-                            flush = drainPreReadyLocked()
-                            toFinish = finishWhenReady
+                            // Ready raced the handle: flush under the
+                            // lock so no live offer can overtake the
+                            // buffered audio.
+                            flushAndFinishLocked()
                         }
                     }
                 }
@@ -100,8 +101,6 @@ class FirebaseCloudStreamingClient @Inject constructor(
                     opened.cancel()
                     return@launch
                 }
-                flush.forEach { frame -> opened.sendAudio(frame) }
-                if (toFinish) opened.finish()
             } catch (exception: CloudStreamingException) {
                 Log.d(TAG, "stream open outcome=unavailable reason=${exception.reason}")
                 settle(gen, CloudTranscriptionOutcome.Unavailable(reason = exception.reason))
@@ -160,16 +159,7 @@ class FirebaseCloudStreamingClient @Inject constructor(
     override fun cancel() {
         synchronized(lock) {
             if (phase == Phase.IDLE) return
-            // A cancelled stream leaves no outcome: the dictation was
-            // discarded, so nothing awaits one. The generation bump
-            // inerts the dying session's late callbacks.
-            generation += 1
-            phase = Phase.IDLE
-            session?.cancel()
-            session = null
-            outcome = null
-            resetBuffersLocked()
-            mutablePartial.value = null
+            teardownLocked()
         }
     }
 
@@ -197,33 +187,39 @@ class FirebaseCloudStreamingClient @Inject constructor(
     private fun consume(pending: CompletableDeferred<CloudTranscriptionOutcome>) {
         synchronized(lock) {
             if (outcome === pending) {
-                outcome = null
-                phase = Phase.IDLE
-                session?.cancel()
-                session = null
-                resetBuffersLocked()
-                mutablePartial.value = null
+                teardownLocked()
             }
         }
+    }
+
+    /**
+     * The one full teardown: bumps the generation (inerting the dying
+     * session's late callbacks), completes any pending outcome as
+     * replaced so no awaiter strands, cancels the session, and resets
+     * every per-stream field. Caller holds [lock].
+     */
+    private fun teardownLocked() {
+        generation += 1
+        phase = Phase.IDLE
+        outcome?.complete(CloudTranscriptionOutcome.Unavailable(reason = "stream-replaced"))
+        outcome = null
+        session?.cancel()
+        session = null
+        resetBuffersLocked()
+        mutablePartial.value = null
     }
 
     private fun listenerFor(gen: Int): CloudStreamingGateway.Listener =
         object : CloudStreamingGateway.Listener {
             override fun onReady(sessionId: String) {
-                var toFinish = false
                 synchronized(lock) {
                     if (gen != generation || phase != Phase.CONNECTING) return
                     phase = Phase.LIVE
-                    val live = session ?: run {
-                        // The handle lands in begin() a moment later;
-                        // it flushes the buffer when it does.
-                        return
+                    // If the handle has not landed yet, begin() runs
+                    // the same flush when it stores it.
+                    if (session != null) {
+                        flushAndFinishLocked()
                     }
-                    drainPreReadyLocked().forEach { frame -> live.sendAudio(frame) }
-                    toFinish = finishWhenReady
-                }
-                if (toFinish) {
-                    synchronized(lock) { session?.finish() }
                 }
             }
 
@@ -247,11 +243,31 @@ class FirebaseCloudStreamingClient @Inject constructor(
 
     private fun settle(gen: Int, result: CloudTranscriptionOutcome) {
         synchronized(lock) {
-            if (gen != generation) return
-            if (phase == Phase.SETTLED || phase == Phase.IDLE) return
-            phase = Phase.SETTLED
-            mutablePartial.value = null
-            outcome?.complete(result)
+            settleLocked(gen, result)
+        }
+    }
+
+    /** The settle transition. Caller holds [lock]. */
+    private fun settleLocked(gen: Int, result: CloudTranscriptionOutcome) {
+        if (gen != generation) return
+        if (phase == Phase.SETTLED || phase == Phase.IDLE) return
+        phase = Phase.SETTLED
+        mutablePartial.value = null
+        outcome?.complete(result)
+    }
+
+    /**
+     * Flushes the pre-ready buffer into the stored session and honors
+     * a finish requested before the session could take it — under the
+     * lock, so no live offer can overtake the buffered audio. Caller
+     * holds [lock]; the session handle must be stored.
+     */
+    private fun flushAndFinishLocked() {
+        val live = session ?: return
+        drainPreReadyLocked().forEach { frame -> live.sendAudio(frame) }
+        if (finishWhenReady) {
+            finishWhenReady = false
+            live.finish()
         }
     }
 
@@ -264,10 +280,9 @@ class FirebaseCloudStreamingClient @Inject constructor(
     private fun bufferPreReadyLocked(pcm: ByteArray) {
         if (preReadyBytes + pcm.size > MAX_PRE_READY_BYTES) {
             Log.d(TAG, "stream outcome=unavailable reason=relay-slow")
-            phase = Phase.SETTLED
+            settleLocked(generation, CloudTranscriptionOutcome.Unavailable(reason = "relay-slow"))
             session?.cancel()
             session = null
-            outcome?.complete(CloudTranscriptionOutcome.Unavailable(reason = "relay-slow"))
             return
         }
         preReadyAudio += pcm

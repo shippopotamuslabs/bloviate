@@ -88,7 +88,11 @@ class OkHttpCloudStreamingGateway @Inject constructor() : CloudStreamingGateway 
         }
 
         override fun finish() {
-            socket.send(FINISH_FRAME)
+            if (!socket.send(FINISH_FRAME)) {
+                // The finish never left: without it the relay holds
+                // the turn open and the session would hang.
+                socketListener.failFromTransport()
+            }
         }
 
         override fun cancel() {
@@ -122,7 +126,9 @@ class OkHttpCloudStreamingGateway @Inject constructor() : CloudStreamingGateway 
         }
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send(startFrame(keywords))
+            if (!webSocket.send(startFrame(keywords))) {
+                failFromTransport()
+            }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
