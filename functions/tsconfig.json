@@ -1,12 +1,16 @@
 {
+  // rootDir ".." spans the repo root so this build compiles the shared
+  // server core (../shared/src) alongside the functions. Output
+  // therefore nests: the entrypoint lives at lib/functions/src/index.js
+  // (package.json "main") and the shared core at lib/shared/src/*.js.
   "compilerOptions": {
     "module": "commonjs",
     "target": "ES2022",
     "outDir": "lib",
-    "rootDir": "src",
+    "rootDir": "..",
     "strict": true,
     "esModuleInterop": true,
     "resolveJsonModule": true
   },
-  "include": ["src"]
+  "include": ["src", "../shared/src"]
 }

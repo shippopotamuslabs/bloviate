@@ -24,7 +24,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { deletedAccountDocPath, isAccountDeleted } from "../entitlement/assertEntitled";
 import { createLogger, hashUid } from "../observability/structuredLog";
 import { GOOGLE_PROVIDER_ID, isCustomStyleId } from "../style/customStyleStore";
-import { utcDateKeys } from "../style/fairUseLimits";
+import { utcDateKeys } from "../fairUseLimits";
 import { styleById } from "../style/styleCatalog";
 import {
   ACCOUNT_DELETED_MESSAGE,
