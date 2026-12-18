@@ -1,7 +1,9 @@
 package com.shippopotamus.bloviate.presentation
 
 import com.shippopotamus.bloviate.application.port.AuthState
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionStatus
 import com.shippopotamus.bloviate.domain.model.BubbleAppearance
+import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.BubbleShape
 import com.shippopotamus.bloviate.domain.model.BubbleSize
 import com.shippopotamus.bloviate.domain.model.BubbleTint
@@ -41,6 +43,51 @@ enum class DictationEngineUi {
     WHISPER,
     PARAKEET,
 }
+
+/** Presentation-only mapping of where dictation audio is processed (BLO-234). */
+enum class ProcessingModeUi {
+    ON_DEVICE,
+    CLOUD,
+}
+
+/** The UI form of a domain [ProcessingMode] (BLO-234). */
+fun ProcessingMode.toUi(): ProcessingModeUi =
+    when (this) {
+        ProcessingMode.ON_DEVICE -> ProcessingModeUi.ON_DEVICE
+        ProcessingMode.CLOUD -> ProcessingModeUi.CLOUD
+    }
+
+/** The domain form of this UI mode, for the select use case (BLO-234). */
+fun ProcessingModeUi.toDomain(): ProcessingMode =
+    when (this) {
+        ProcessingModeUi.ON_DEVICE -> ProcessingMode.ON_DEVICE
+        ProcessingModeUi.CLOUD -> ProcessingMode.CLOUD
+    }
+
+/** Presentation-only mapping of the cloud transcription service's state (BLO-234). */
+enum class CloudStatusUi {
+
+    /** No check has completed yet this session. */
+    CHECKING,
+
+    /** The service is configured and reachable. */
+    READY,
+
+    /** The service has no provider key yet; cloud dictation cannot run. */
+    NOT_SET_UP,
+
+    /** The last check or call failed (offline, service down, signed out). */
+    NO_CONNECTION,
+}
+
+/** The UI form of a [CloudTranscriptionStatus] (BLO-234). */
+fun CloudTranscriptionStatus.toUi(): CloudStatusUi =
+    when (this) {
+        CloudTranscriptionStatus.UNKNOWN -> CloudStatusUi.CHECKING
+        CloudTranscriptionStatus.AVAILABLE -> CloudStatusUi.READY
+        CloudTranscriptionStatus.UNCONFIGURED -> CloudStatusUi.NOT_SET_UP
+        CloudTranscriptionStatus.UNREACHABLE -> CloudStatusUi.NO_CONNECTION
+    }
 
 /**
  * The fallback in effect on the status screen: the user [selected] one
@@ -110,6 +157,11 @@ sealed interface SetupStatusUi {
  * the bubble itself, a projection of [bubbleServiceStatus]: wanted
  * but down reads [SetupBlocker.BUBBLE_NOT_RUNNING], switched off reads
  * [SetupBlocker.BUBBLE], running reads [SetupStatusUi.Ready] (BLO-189).
+ * The model gate is really a transcription-path gate (BLO-234): a
+ * downloaded model satisfies it, and so does cloud mode once the cloud
+ * service has answered Ready — but cloud mode alone does not. A
+ * cloud-only user whose service is unconfigured or unreachable has no
+ * working path, and the pill says so instead of claiming Ready.
  */
 fun MainUiState.setupStatus(): SetupStatusUi =
     when {
@@ -117,9 +169,7 @@ fun MainUiState.setupStatus(): SetupStatusUi =
         !watcherConnected -> SetupStatusUi.Blocked(SetupBlocker.WATCHER_DISCONNECTED)
         !overlayPermissionGranted -> SetupStatusUi.Blocked(SetupBlocker.OVERLAY)
         !micPermissionGranted -> SetupStatusUi.Blocked(SetupBlocker.MICROPHONE)
-        whisperModelStatus !is ModelUiStatus.Ready &&
-            parakeetModelStatus !is ModelUiStatus.Ready ->
-            SetupStatusUi.Blocked(SetupBlocker.MODEL)
+        !transcriptionPathReady() -> SetupStatusUi.Blocked(SetupBlocker.MODEL)
         else ->
             when (bubbleServiceStatus()) {
                 BubbleStatusUi.RUNNING -> SetupStatusUi.Ready
@@ -127,6 +177,12 @@ fun MainUiState.setupStatus(): SetupStatusUi =
                 BubbleStatusUi.OFF -> SetupStatusUi.Blocked(SetupBlocker.BUBBLE)
             }
     }
+
+/** Whether any transcription path can take a dictation right now (BLO-234). */
+private fun MainUiState.transcriptionPathReady(): Boolean =
+    whisperModelStatus is ModelUiStatus.Ready ||
+        parakeetModelStatus is ModelUiStatus.Ready ||
+        (selectedMode == ProcessingModeUi.CLOUD && cloudStatus == CloudStatusUi.READY)
 
 /**
  * The bubble's steady states for the Setup rows (BLO-189): running,
@@ -338,6 +394,12 @@ data class MainUiState(
     val parakeetModelStatus: ModelUiStatus = ModelUiStatus.Absent,
     val selectedEngine: DictationEngineUi = DictationEngineUi.PARAKEET,
     val engineFallback: EngineFallbackUi? = null,
+
+    /** Where dictation runs (BLO-234): on this device until the user opts into cloud. */
+    val selectedMode: ProcessingModeUi = ProcessingModeUi.ON_DEVICE,
+
+    /** The cloud service's last known state, for the mode card's status line (BLO-234). */
+    val cloudStatus: CloudStatusUi = CloudStatusUi.CHECKING,
     val bubbleAppearance: BubbleAppearanceUi = BubbleAppearanceUi(),
 
     /** The account state (ENC-197, BLO-178): the shell shows for SignedOut and SignedIn alike. */

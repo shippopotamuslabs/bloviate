@@ -22,10 +22,12 @@ import com.shippopotamus.bloviate.application.usecase.ObserveLiveSetupStateUseCa
 import com.shippopotamus.bloviate.application.usecase.ObserveSelectedStyleUseCase
 import com.shippopotamus.bloviate.application.usecase.RecordBubbleUserStartUseCase
 import com.shippopotamus.bloviate.application.usecase.RecordBubbleUserStopUseCase
+import com.shippopotamus.bloviate.application.usecase.RefreshCloudTranscriptionStatusUseCase
 import com.shippopotamus.bloviate.application.usecase.RefreshCustomStylesUseCase
 import com.shippopotamus.bloviate.application.usecase.RefreshMicPermissionUseCase
 import com.shippopotamus.bloviate.application.usecase.SaveBubbleAppearanceUseCase
 import com.shippopotamus.bloviate.application.usecase.SelectEngineUseCase
+import com.shippopotamus.bloviate.application.usecase.SelectProcessingModeUseCase
 import com.shippopotamus.bloviate.application.usecase.SelectStyleUseCase
 import com.shippopotamus.bloviate.application.usecase.SubmitOutputReportOutcome
 import com.shippopotamus.bloviate.application.usecase.SubmitOutputReportUseCase
@@ -37,6 +39,7 @@ import com.shippopotamus.bloviate.domain.evaluator.BubbleServiceStartPolicy
 import com.shippopotamus.bloviate.domain.model.BubbleAppearance
 import com.shippopotamus.bloviate.domain.model.DictationEngine
 import com.shippopotamus.bloviate.domain.model.ModelState
+import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.StyleCatalog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +65,8 @@ import javax.inject.Inject
  * inputs (ENC-142): the bubble pipeline consumes it directly, and
  * Setup no longer renders a focus readout.
  */
-@Suppress("LongParameterList") // One injected use case per capability, per the ViewModel rules.
+// One injected use case and one handler per capability, per the ViewModel rules.
+@Suppress("LongParameterList", "TooManyFunctions")
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val observeLiveSetupState: ObserveLiveSetupStateUseCase,
@@ -73,6 +77,8 @@ class MainViewModel @Inject constructor(
     private val ensureModel: EnsureModelUseCase,
     private val ensureParakeetModel: EnsureParakeetModelUseCase,
     private val selectEngine: SelectEngineUseCase,
+    private val selectProcessingMode: SelectProcessingModeUseCase,
+    private val refreshCloudTranscriptionStatus: RefreshCloudTranscriptionStatusUseCase,
     private val saveBubbleAppearance: SaveBubbleAppearanceUseCase,
     private val isBatteryOptimizationExempt: IsBatteryOptimizationExemptUseCase,
     private val setAutoStartEnabled: SetAutoStartEnabledUseCase,
@@ -103,6 +109,16 @@ class MainViewModel @Inject constructor(
                     refreshCustomStyles()
                 }
             }
+        }
+        // Cloud status (BLO-234): entering cloud mode asks the broker
+        // whether it is configured, so the mode card can show an honest
+        // state instead of a toggle that silently cannot work.
+        viewModelScope.launch {
+            observeLiveSetupState().map { state -> state.selectedMode }
+                .distinctUntilChanged()
+                .collect { mode ->
+                    if (mode == ProcessingMode.CLOUD) refreshCloudTranscriptionStatus()
+                }
         }
         // Desired-state convergence (BLO-189): the trigger, not the
         // decision — the use case re-checks its gates and is the one
@@ -235,6 +251,15 @@ class MainViewModel @Inject constructor(
                 },
             )
         }
+    }
+
+    /**
+     * Mode toggle (BLO-234): persists where dictation runs. Cloud is an
+     * opt-in the user makes here, with the disclosure on the card; the
+     * status refresh follows from the mode change in [init].
+     */
+    fun onSelectProcessingMode(mode: ProcessingModeUi) {
+        viewModelScope.launch { selectProcessingMode(mode.toDomain()) }
     }
 
     /** Bubble opacity slider committed: persists just that field of the current appearance. */
@@ -546,6 +571,8 @@ class MainViewModel @Inject constructor(
             parakeetModelStatus = mapModelStatus(live.parakeetModelState),
             selectedEngine = mapEngine(live.selectedEngine),
             engineFallback = mapEngineFallback(live),
+            selectedMode = live.selectedMode.toUi(),
+            cloudStatus = live.cloudStatus.toUi(),
             bubbleAppearance = live.bubbleAppearance.toUi(),
             bubbleEnabled = !live.residentPresence.userStopped,
             autoStartEnabled = live.residentPresence.autoStartEnabled,

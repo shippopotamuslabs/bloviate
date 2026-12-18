@@ -4,11 +4,14 @@ import com.shippopotamus.bloviate.application.port.AuthSessionPort
 import com.shippopotamus.bloviate.application.port.AuthState
 import com.shippopotamus.bloviate.application.port.BubbleAppearancePort
 import com.shippopotamus.bloviate.application.port.BubbleServiceStatePort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionPort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionStatus
 import com.shippopotamus.bloviate.application.port.EnginePreferencePort
 import com.shippopotamus.bloviate.application.port.LiveSetupState
 import com.shippopotamus.bloviate.application.port.ModelStorePort
 import com.shippopotamus.bloviate.application.port.OnboardingPort
 import com.shippopotamus.bloviate.application.port.ParakeetModelStorePort
+import com.shippopotamus.bloviate.application.port.ProcessingModePreferencePort
 import com.shippopotamus.bloviate.application.port.ResidentPresencePort
 import com.shippopotamus.bloviate.application.port.WatcherConnectionPort
 import com.shippopotamus.bloviate.domain.model.BubbleAppearance
@@ -16,6 +19,7 @@ import com.shippopotamus.bloviate.domain.model.DictationEngine
 import com.shippopotamus.bloviate.domain.model.EffectiveEngineResolver
 import com.shippopotamus.bloviate.domain.model.ModelState
 import com.shippopotamus.bloviate.domain.model.OnboardingProgress
+import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.ResidentPresenceState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,6 +48,8 @@ class LiveSetupStateResolver @Inject constructor(
     private val whisperStore: ModelStorePort,
     private val parakeetStore: ParakeetModelStorePort,
     private val enginePreference: EnginePreferencePort,
+    private val modePreference: ProcessingModePreferencePort,
+    private val cloudTranscription: CloudTranscriptionPort,
     private val bubbleAppearance: BubbleAppearancePort,
     private val residentPresence: ResidentPresencePort,
     private val authSession: AuthSessionPort,
@@ -70,6 +76,20 @@ class LiveSetupStateResolver @Inject constructor(
         val onboardingProgress: OnboardingProgress,
     )
 
+    /** Processing-mode choice plus cloud readiness: where dictation runs (BLO-234). */
+    private data class ModeSignals(
+        val selectedMode: ProcessingMode,
+        val cloudStatus: CloudTranscriptionStatus,
+    )
+
+    /** Appearance, presence, account and mode: the screen-owned durable group. */
+    private data class SurfaceSignals(
+        val appearance: BubbleAppearance,
+        val presence: ResidentPresenceState,
+        val account: AccountSignals,
+        val modes: ModeSignals,
+    )
+
     private val serviceSignals = combine(
         watcherConnection.isConnected,
         bubbleServiceState.isServiceRunning,
@@ -89,15 +109,27 @@ class LiveSetupStateResolver @Inject constructor(
         ::AccountSignals,
     )
 
+    private val modeSignals = combine(
+        modePreference.selectedMode,
+        cloudTranscription.status,
+        ::ModeSignals,
+    )
+
+    private val surfaceSignals = combine(
+        bubbleAppearance.appearance,
+        residentPresence.state,
+        accountSignals,
+        modeSignals,
+        ::SurfaceSignals,
+    )
+
     /** The combined durable state, current at [snapshot] and live from then on. */
     val state: StateFlow<LiveSetupState> = combine(
         serviceSignals,
         engineSignals,
-        bubbleAppearance.appearance,
-        residentPresence.state,
-        accountSignals,
-    ) { services, engines, appearance, presence, account ->
-        assemble(services, engines, appearance, presence, account)
+        surfaceSignals,
+    ) { services, engines, surface ->
+        assemble(services, engines, surface)
     }.stateIn(
         scope = scope,
         started = SharingStarted.Eagerly,
@@ -115,20 +147,24 @@ class LiveSetupStateResolver @Inject constructor(
             whisperModelState = whisperStore.state.value,
             parakeetModelState = parakeetStore.state.value,
         ),
-        appearance = bubbleAppearance.appearance.value,
-        presence = residentPresence.state.value,
-        account = AccountSignals(
-            authState = authSession.authState.value,
-            onboardingProgress = onboarding.progress.value,
+        surface = SurfaceSignals(
+            appearance = bubbleAppearance.appearance.value,
+            presence = residentPresence.state.value,
+            account = AccountSignals(
+                authState = authSession.authState.value,
+                onboardingProgress = onboarding.progress.value,
+            ),
+            modes = ModeSignals(
+                selectedMode = modePreference.selectedMode.value,
+                cloudStatus = cloudTranscription.status.value,
+            ),
         ),
     )
 
     private fun assemble(
         services: ServiceSignals,
         engines: EngineSignals,
-        appearance: BubbleAppearance,
-        presence: ResidentPresenceState,
-        account: AccountSignals,
+        surface: SurfaceSignals,
     ): LiveSetupState = LiveSetupState(
         watcherConnected = services.watcherConnected,
         bubbleServiceRunning = services.bubbleServiceRunning,
@@ -140,9 +176,11 @@ class LiveSetupStateResolver @Inject constructor(
             engines.whisperModelState,
             engines.parakeetModelState,
         ),
-        bubbleAppearance = appearance,
-        residentPresence = presence,
-        authState = account.authState,
-        onboardingProgress = account.onboardingProgress,
+        selectedMode = surface.modes.selectedMode,
+        cloudStatus = surface.modes.cloudStatus,
+        bubbleAppearance = surface.appearance,
+        residentPresence = surface.presence,
+        authState = surface.account.authState,
+        onboardingProgress = surface.account.onboardingProgress,
     )
 }

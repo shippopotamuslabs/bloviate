@@ -14,10 +14,14 @@ import com.shippopotamus.bloviate.data.SelectedModelStore
 import com.shippopotamus.bloviate.data.SelectingTranscriptionEngine
 import com.shippopotamus.bloviate.data.WhisperModelStore
 import com.shippopotamus.bloviate.data.AccountDeletionGateway
+import com.shippopotamus.bloviate.data.CloudTranscriptionGateway
 import com.shippopotamus.bloviate.data.CustomStyleGenerationGateway
 import com.shippopotamus.bloviate.data.CustomStyleSyncGateway
+import com.shippopotamus.bloviate.data.DataStoreProcessingModePreferenceStore
 import com.shippopotamus.bloviate.data.FirebaseAccountDeletionClient
 import com.shippopotamus.bloviate.data.FirebaseAccountDeletionGateway
+import com.shippopotamus.bloviate.data.FirebaseCloudTranscriptionClient
+import com.shippopotamus.bloviate.data.FirebaseCloudTranscriptionGateway
 import com.shippopotamus.bloviate.data.FirebaseOutputReportClient
 import com.shippopotamus.bloviate.data.FirebaseOutputReportGateway
 import com.shippopotamus.bloviate.data.InMemoryLastStyledResultHolder
@@ -36,6 +40,7 @@ import com.shippopotamus.bloviate.application.port.ActiveModelStorePort
 import com.shippopotamus.bloviate.application.port.AuthSessionPort
 import com.shippopotamus.bloviate.application.port.AudioCapturePort
 import com.shippopotamus.bloviate.application.port.AccountDeletionPort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionPort
 import com.shippopotamus.bloviate.application.port.CustomStyleGenerationPort
 import com.shippopotamus.bloviate.application.port.CustomStyleStorePort
 import com.shippopotamus.bloviate.application.port.CustomStyleSyncPort
@@ -47,6 +52,7 @@ import com.shippopotamus.bloviate.application.port.LlmStylePort
 import com.shippopotamus.bloviate.application.port.MicPermissionPort
 import com.shippopotamus.bloviate.application.port.ModelStorePort
 import com.shippopotamus.bloviate.application.port.ParakeetModelStorePort
+import com.shippopotamus.bloviate.application.port.ProcessingModePreferencePort
 import com.shippopotamus.bloviate.application.port.RecordingSessionPort
 import com.shippopotamus.bloviate.application.port.StylePreferencePort
 import com.shippopotamus.bloviate.application.port.StyleTelemetryPort
@@ -82,6 +88,22 @@ abstract class VoiceModule {
 
     @Binds
     abstract fun bindEnginePreferencePort(store: DataStoreEnginePreferenceStore): EnginePreferencePort
+
+    /** The persisted on-device/cloud choice (BLO-234): on-device until the user opts in. */
+    @Binds
+    abstract fun bindProcessingModePreferencePort(
+        store: DataStoreProcessingModePreferenceStore,
+    ): ProcessingModePreferencePort
+
+    /** The raw cloud-transcription callable surface (BLO-234) behind its narrow gateway interface. */
+    @Binds
+    abstract fun bindCloudTranscriptionGateway(
+        gateway: FirebaseCloudTranscriptionGateway,
+    ): CloudTranscriptionGateway
+
+    /** Cloud transcription via the broker Function (BLO-234) behind its application port. */
+    @Binds
+    abstract fun bindCloudTranscriptionPort(client: FirebaseCloudTranscriptionClient): CloudTranscriptionPort
 
     @Binds
     abstract fun bindActiveModelStorePort(store: SelectedModelStore): ActiveModelStorePort

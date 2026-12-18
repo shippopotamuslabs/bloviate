@@ -82,6 +82,28 @@ class SetupStatusTest {
     }
 
     @Test
+    fun `cloud mode with the cloud ready passes the model gate with no model`() {
+        val state = readyState().copy(
+            whisperModelStatus = ModelUiStatus.Absent,
+            parakeetModelStatus = ModelUiStatus.Absent,
+            selectedMode = ProcessingModeUi.CLOUD,
+            cloudStatus = CloudStatusUi.READY,
+        )
+        assertEquals(SetupStatusUi.Ready, state.setupStatus())
+    }
+
+    @Test
+    fun `cloud mode alone does not pass the model gate`() {
+        val state = readyState().copy(
+            whisperModelStatus = ModelUiStatus.Absent,
+            parakeetModelStatus = ModelUiStatus.Absent,
+            selectedMode = ProcessingModeUi.CLOUD,
+            cloudStatus = CloudStatusUi.NOT_SET_UP,
+        )
+        assertEquals(SetupStatusUi.Blocked(SetupBlocker.MODEL), state.setupStatus())
+    }
+
+    @Test
     fun `one ready engine is enough for the model gate`() {
         val state = readyState().copy(
             whisperModelStatus = ModelUiStatus.Absent,

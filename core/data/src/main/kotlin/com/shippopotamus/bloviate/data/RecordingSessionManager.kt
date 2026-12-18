@@ -6,11 +6,15 @@ import com.shippopotamus.bloviate.domain.evaluator.AmplitudeCalculator
 import com.shippopotamus.bloviate.domain.evaluator.SilenceTrimmer
 import com.shippopotamus.bloviate.domain.model.AutoFinishReason
 import com.shippopotamus.bloviate.domain.model.ModelState
+import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.StopResult
 import com.shippopotamus.bloviate.domain.model.RecordingSessionState
 import com.shippopotamus.bloviate.application.port.ActiveModelStorePort
 import com.shippopotamus.bloviate.application.port.AudioCapturePort
 import com.shippopotamus.bloviate.application.port.MicPermissionPort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionPort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionStatus
+import com.shippopotamus.bloviate.application.port.ProcessingModePreferencePort
 import com.shippopotamus.bloviate.application.port.RecordingSessionPort
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -52,14 +56,23 @@ import javax.inject.Singleton
  * chunks are stored whole, exactly as captured.
  *
  * Availability: the published state is [RecordingSessionState.Unavailable]
- * unless the **effective engine's** model is [ModelState.Ready] (via
- * [ActiveModelStorePort], ENC-54) and the mic permission is granted.
+ * unless the mic permission is granted and a transcription path exists —
+ * the **effective engine's** model is [ModelState.Ready] (via
+ * [ActiveModelStorePort], ENC-54), or, in cloud mode (BLO-234), the
+ * cloud service has answered as available. A cloud-only user whose
+ * broker is unconfigured or unreachable has no working path — the local
+ * engine is not there to fall back to — so the session stays
+ * unavailable instead of recording a dictation that can only fail.
+ * With a model Ready, cloud mode is available whatever the cloud
+ * status: the selecting engine falls back to the local engine.
  */
 @Singleton
 class RecordingSessionManager @Inject constructor(
     private val audioCapture: AudioCapturePort,
     private val modelStore: ActiveModelStorePort,
     private val micPermission: MicPermissionPort,
+    private val modePreference: ProcessingModePreferencePort,
+    private val cloudTranscription: CloudTranscriptionPort,
     private val sessionScope: CoroutineScope,
 ) : RecordingSessionPort {
 
@@ -92,8 +105,16 @@ class RecordingSessionManager @Inject constructor(
 
     init {
         sessionScope.launch {
-            combine(modelStore.state, micPermission.isGranted) { modelState, micGranted ->
-                modelState is ModelState.Ready && micGranted
+            combine(
+                modelStore.state,
+                micPermission.isGranted,
+                modePreference.selectedMode,
+                cloudTranscription.status,
+            ) { modelState, micGranted, mode, cloudStatus ->
+                val localPath = modelState is ModelState.Ready
+                val cloudPath = mode == ProcessingMode.CLOUD &&
+                    cloudStatus == CloudTranscriptionStatus.AVAILABLE
+                micGranted && (localPath || cloudPath)
             }.collect { available -> onAvailabilityChanged(available) }
         }
     }

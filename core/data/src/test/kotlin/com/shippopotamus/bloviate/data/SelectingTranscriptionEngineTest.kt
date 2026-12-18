@@ -3,7 +3,11 @@ package com.shippopotamus.bloviate.data
 import com.shippopotamus.bloviate.domain.model.DictationEngine
 import com.shippopotamus.bloviate.domain.model.ModelState
 import com.shippopotamus.bloviate.domain.model.ProcessingMode
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionOutcome
+import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionPort
+import com.shippopotamus.bloviate.testing.FakeDictionaryPort
 import com.shippopotamus.bloviate.testing.FakeEnginePreferencePort
+import com.shippopotamus.bloviate.testing.FakeProcessingModePreferencePort
 import com.shippopotamus.bloviate.testing.FakeModelStorePort
 import com.shippopotamus.bloviate.testing.FakeParakeetModelStorePort
 import com.shippopotamus.bloviate.testing.FakeWhisperEngine
@@ -38,10 +42,16 @@ class SelectingTranscriptionEngineTest {
     // Starts on Whisper so the pre-flip tests name their starting engine.
     private val fakePreference = FakeEnginePreferencePort(DictationEngine.WHISPER)
 
+    private val fakeCloudPort = FakeCloudTranscriptionPort()
+    private val cloudEngine = MetaCloudTranscriptionEngine(fakeCloudPort, FakeDictionaryPort())
+    private val fakeModePreference = FakeProcessingModePreferencePort()
+
     private val selector = SelectingTranscriptionEngine(
         whisperEngine,
         parakeetEngine,
+        cloudEngine,
         fakePreference,
+        fakeModePreference,
         fakeWhisperStore,
         fakeParakeetStore,
     )
@@ -148,6 +158,88 @@ class SelectingTranscriptionEngineTest {
         assertTrue(fakeWhisper.isLoaded())
         assertTrue(fakeParakeetFactory.createdWith.isEmpty())
         assertTrue(selector.isWarm())
+    }
+
+    @Test
+    fun `mode follows the persisted preference`() {
+        assertEquals(ProcessingMode.ON_DEVICE, selector.mode)
+
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+
+        assertEquals(ProcessingMode.CLOUD, selector.mode)
+    }
+
+    @Test
+    fun `cloud mode routes transcribe to the cloud engine`() = runTest {
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+
+        val text = selector.transcribe(FloatArray(1_600))
+
+        assertEquals("cloud text", text)
+        assertEquals(1, fakeCloudPort.transcribeCalls.size)
+        assertTrue(fakeWhisper.transcribedSampleCounts.isEmpty())
+        assertTrue(fakeParakeetFactory.createdWith.isEmpty())
+    }
+
+    @Test
+    fun `cloud failure falls back to the effective local engine`() = runTest {
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        fakeCloudPort.nextOutcome = CloudTranscriptionOutcome.Unavailable(reason = "cloud-unconfigured")
+
+        val text = selector.transcribe(FloatArray(1_600))
+
+        assertEquals("whisper text", text)
+        assertEquals(1, fakeCloudPort.transcribeCalls.size)
+        assertEquals(1, fakeWhisper.transcribedSampleCounts.size)
+    }
+
+    @Test
+    fun `cloud failure with no local model ready surfaces the cloud failure`() = runTest {
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        fakeCloudPort.nextOutcome = CloudTranscriptionOutcome.Unavailable(reason = "unavailable")
+        fakeWhisperStore.setState(ModelState.Absent)
+        fakeParakeetStore.setState(ModelState.Absent)
+
+        val exception = try {
+            selector.transcribe(FloatArray(1_600))
+            null
+        } catch (thrown: CloudTranscriptionUnavailableException) {
+            thrown
+        }
+
+        // No fallback exists, so the failure is the cloud failure itself —
+        // never a local engine's not-loaded throw — and the caller's
+        // retry keeps the audio for when the cloud answers.
+        assertEquals("unavailable", exception?.reason)
+        assertTrue(fakeWhisper.transcribedSampleCounts.isEmpty())
+    }
+
+    @Test
+    fun `cloud warm up also warms the local fallback`() = runTest {
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        fakeCloudPort.statusAfterRefresh =
+            com.shippopotamus.bloviate.application.port.CloudTranscriptionStatus.UNCONFIGURED
+
+        selector.warmUp()
+
+        assertEquals(1, fakeCloudPort.refreshCallCount)
+        assertTrue(fakeWhisper.isLoaded())
+        // Warm reads true on the local path alone: dictation proceeds.
+        assertTrue(selector.isWarm())
+    }
+
+    @Test
+    fun `cloud mode warm up refreshes the cloud status`() = runTest {
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        // No local model: the probe is the only thing to warm.
+        fakeWhisperStore.setState(ModelState.Absent)
+        fakeParakeetStore.setState(ModelState.Absent)
+
+        selector.warmUp()
+
+        assertEquals(1, fakeCloudPort.refreshCallCount)
+        assertTrue(selector.isWarm())
+        assertFalse(fakeWhisper.isLoaded())
     }
 
     @Test
