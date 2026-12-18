@@ -9,7 +9,7 @@ import {
   reserveFairUseSlot,
   usageDocPath,
   utcDateKeys,
-} from "./fairUseLimits";
+} from "../fairUseLimits";
 
 export const MAX_GENERATIONS_PER_DAY = 20;
 export const MAX_GENERATIONS_PER_MONTH = 100;

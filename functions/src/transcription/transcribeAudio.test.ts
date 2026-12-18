@@ -47,6 +47,38 @@ test("parse accepts the exact client payload and trims keywords", () => {
   assert.deepEqual(parsed.keywords, ["Bloviate", "Parakeet"]);
 });
 
+// The keyword shaping is the shared core's (shared/src/keywords), shared
+// with the streaming relay: these two edges are where the broker's old
+// parser and the relay's disagreed, pinned here so the alignment is
+// explicit — the relay suite pins the same cases.
+test("parse measures the keyword cap after trimming and dedupes terms", () => {
+  const padded = `  ${"x".repeat(63)}  `; // 67 raw chars, 63 once trimmed
+  const parsed = parseTranscribeAudioRequest(
+    validData({ keywords: [padded, "Bloviate", "Bloviate", " Parakeet ", "Parakeet"] }),
+  );
+  assert.deepEqual(parsed.keywords, ["x".repeat(63), "Bloviate", "Parakeet"]);
+});
+
+test("parse rejects trimmed over-length terms and over-cap vocabularies", () => {
+  assert.throws(
+    () => parseTranscribeAudioRequest(validData({ keywords: ["x".repeat(65)] })),
+    (err: unknown) => err instanceof HttpsError && err.code === "invalid-argument",
+  );
+  assert.throws(
+    () =>
+      parseTranscribeAudioRequest(
+        validData({ keywords: Array.from({ length: 101 }, (_, i) => `k${i}`) }),
+      ),
+    (err: unknown) => err instanceof HttpsError && err.code === "invalid-argument",
+  );
+});
+
+test("parse accepts a duplicate term arriving at the keyword cap", () => {
+  const terms = Array.from({ length: 100 }, (_, i) => `k${i}`);
+  const parsed = parseTranscribeAudioRequest(validData({ keywords: [...terms, "k0"] }));
+  assert.equal(parsed.keywords.length, 100);
+});
+
 test("parse rejects extra keys, wrong formats and oversized audio", () => {
   assert.throws(
     () => parseTranscribeAudioRequest(validData({ prompt: "free form" })),

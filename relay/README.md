@@ -28,10 +28,15 @@ realtime protocol handling in `src/metaClient.ts`.
 
 ## Deploy
 
+The relay compiles the shared server core in `../shared` (the fair-use
+quota and keyword cores it shares with the one-shot broker), so the
+image builds from the **repo root** context, not from `relay/`:
+
 ```sh
-cd relay
+# from the repo root
+gcloud builds submit --config relay/cloudbuild.yaml .
 gcloud run deploy bloviate-asr-relay \
-  --source . \
+  --image us-central1-docker.pkg.dev/bloviate-app/cloud-run-source-deploy/bloviate-asr-relay:latest \
   --project bloviate-app \
   --region us-central1 \
   --allow-unauthenticated \
@@ -53,7 +58,7 @@ realtime. Build, then run it anywhere the key is available:
 
 ```sh
 npm run build
-META_MODEL_API_KEY=... node lib/smoke.js sample.wav
+META_MODEL_API_KEY=... node lib/relay/src/smoke.js sample.wav
 ```
 
 ## Tests

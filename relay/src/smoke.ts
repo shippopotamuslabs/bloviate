@@ -13,9 +13,9 @@
  *   gcloud run jobs create bloviate-asr-smoke \
  *     --image <relay image> --region us-central1 \
  *     --set-secrets META_MODEL_API_KEY=META_MODEL_API_KEY:latest \
- *     --args "lib/smoke.js,/tmp/sample.wav" ...
+ *     --args "lib/relay/src/smoke.js,/tmp/sample.wav" ...
  *
- * Usage: node lib/smoke.js <wav-file> [keywords-csv]
+ * Usage: node lib/relay/src/smoke.js <wav-file> [keywords-csv]
  * The WAV must be 16 kHz mono PCM16 (the app's capture format with its
  * 44-byte header; a longer header is tolerated by scanning for `data`).
  */
@@ -39,7 +39,7 @@ async function main() {
   const [, , wavPath, keywordsCsv] = process.argv;
   const apiKey = process.env.META_MODEL_API_KEY;
   if (!wavPath || !apiKey) {
-    console.error("usage: META_MODEL_API_KEY=... node lib/smoke.js <wav-file> [keywords-csv]");
+    console.error("usage: META_MODEL_API_KEY=... node lib/relay/src/smoke.js <wav-file> [keywords-csv]");
     process.exit(2);
   }
   const keywords = keywordsCsv ? keywordsCsv.split(",").filter((k) => k.length > 0) : [];
