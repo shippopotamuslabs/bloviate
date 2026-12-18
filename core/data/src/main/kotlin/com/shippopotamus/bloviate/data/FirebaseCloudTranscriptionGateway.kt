@@ -4,11 +4,8 @@ import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.suspendCancellableCoroutine
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** [CloudTranscriptionGateway] over the broker HTTPS callables (BLO-234). */
 @Singleton
@@ -48,25 +45,17 @@ class FirebaseCloudTranscriptionGateway @Inject constructor() : CloudTranscripti
         payload: Map<String, Any>,
     ): Any? {
         return try {
-            suspendCancellableCoroutine<Any?> { continuation ->
-                // A hung broker must fail in bounded time: the caller is
-                // suspended on this call, and dictation's local fallback
-                // waits for the answer (deadline-exceeded maps to
-                // unreachable in the client, like any transport failure).
-                functions.getHttpsCallable(functionName)
-                    .apply { setTimeout(timeoutSeconds, TimeUnit.SECONDS) }
-                    .call(payload)
-                    .addOnCompleteListener { task ->
-                        if (!continuation.isActive) return@addOnCompleteListener
-                        if (task.isSuccessful) {
-                            continuation.resume(task.result?.data)
-                        } else {
-                            continuation.resumeWithException(
-                                task.exception ?: CloudTranscriptionException(code = "transport-error"),
-                            )
-                        }
-                    }
-            }
+            // A hung broker must fail in bounded time: the caller is
+            // suspended on this call, and dictation's local fallback
+            // waits for the answer (deadline-exceeded maps to
+            // unreachable in the client, like any transport failure).
+            val result = functions.getHttpsCallable(functionName)
+                .apply { setTimeout(timeoutSeconds, TimeUnit.SECONDS) }
+                .call(payload)
+                .awaitTaskValue { exception ->
+                    exception ?: CloudTranscriptionException(code = "transport-error")
+                }
+            result.data
         } catch (exception: Exception) {
             throw mapCallableFailure(exception)
         }
