@@ -185,10 +185,9 @@ test("provider request carries the schema-required audioEncoding", async () => {
   // Regression (BLO-235): Meta's Transcribe Request schema requires
   // audioEncoding with no default; the BLO-234 payload omitted it and
   // every live call was a 400. Verified against the real endpoint.
-  const originalFetch = globalThis.fetch;
   let capturedBody: FormData | undefined;
   let capturedUrl: string | undefined;
-  globalThis.fetch = (async (url: unknown, init?: { body?: unknown }) => {
+  const fakeFetch = (async (url: unknown, init?: { body?: unknown }) => {
     capturedUrl = String(url);
     capturedBody = init?.body as FormData;
     return new Response(JSON.stringify({ transcript: "provider text" }), {
@@ -196,16 +195,13 @@ test("provider request carries the schema-required audioEncoding", async () => {
       headers: { "content-type": "application/json" },
     });
   }) as typeof fetch;
-  try {
-    const transcript = await fetchMetaTranscription(
-      "test-key",
-      Buffer.from(wavBase64(), "base64"),
-      ["Bloviate"],
-    );
-    assert.equal(transcript, "provider text");
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  const transcript = await fetchMetaTranscription(
+    "test-key",
+    Buffer.from(wavBase64(), "base64"),
+    ["Bloviate"],
+    fakeFetch,
+  );
+  assert.equal(transcript, "provider text");
   assert.match(capturedUrl ?? "", /api\.meta\.ai\/v1\/asr\/transcribe/);
   const requestPart = capturedBody?.get("request");
   assert.ok(requestPart instanceof Blob);
