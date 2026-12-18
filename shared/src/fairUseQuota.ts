@@ -5,7 +5,7 @@
  * the UTC date keys, the counter layout, the caps check and the
  * reservation transaction. It is consumed by BOTH deployable backends —
  * the Firebase functions broker (`functions/`, via the adapter in
- * `functions/src/style/fairUseLimits.ts`) and the Cloud Run ASR relay
+ * `functions/src/fairUseLimits.ts`) and the Cloud Run ASR relay
  * (`relay/`, via `relay/src/quota.ts`) — because both write the same
  * Firestore counters and the budget must never drift between them.
  *

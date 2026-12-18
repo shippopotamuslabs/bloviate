@@ -31,8 +31,6 @@
 
 import { normalizeKeywords } from "../../shared/src/keywords";
 
-export { MAX_KEYWORD_CHARS, MAX_KEYWORDS } from "../../shared/src/keywords";
-
 export type ClientFrame =
   | { type: "start"; keywords: string[] }
   | { type: "finish" }

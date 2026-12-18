@@ -10,10 +10,11 @@
  * Semantics (the relay's original rules, adopted by both parsers when
  * the cores were unified): each term is trimmed first and the caps
  * apply to the trimmed term; empty-after-trim terms are dropped;
- * duplicates are removed keeping first occurrence; a term that is not
- * a string, trims to more than `MAX_KEYWORD_CHARS`, or would push the
- * deduplicated list past `MAX_KEYWORDS` rejects the whole input —
- * an over-limit vocabulary is never silently truncated.
+ * duplicates are removed keeping first occurrence — a duplicate never
+ * counts against the cap, which limits the deduplicated list; a term
+ * that is not a string, trims to more than `MAX_KEYWORD_CHARS`, or is a
+ * new term past `MAX_KEYWORDS` rejects the whole input — an
+ * over-limit vocabulary is never silently truncated.
  */
 
 export const MAX_KEYWORDS = 100;
@@ -41,12 +42,13 @@ export function normalizeKeywords(rawTerms: readonly unknown[]): KeywordNormaliz
     if (trimmed.length > MAX_KEYWORD_CHARS) {
       return { ok: false, reason: "term" };
     }
+    if (keywords.includes(trimmed)) {
+      continue;
+    }
     if (keywords.length >= MAX_KEYWORDS) {
       return { ok: false, reason: "count" };
     }
-    if (!keywords.includes(trimmed)) {
-      keywords.push(trimmed);
-    }
+    keywords.push(trimmed);
   }
   return { ok: true, keywords };
 }

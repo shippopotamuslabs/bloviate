@@ -58,7 +58,7 @@ realtime. Build, then run it anywhere the key is available:
 
 ```sh
 npm run build
-META_MODEL_API_KEY=... node lib/smoke.js sample.wav
+META_MODEL_API_KEY=... node lib/relay/src/smoke.js sample.wav
 ```
 
 ## Tests

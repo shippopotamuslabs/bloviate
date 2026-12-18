@@ -19,6 +19,14 @@ test("start frame measures the keyword cap after trimming", () => {
   assert.deepEqual(frame, { type: "start", keywords: ["x".repeat(63)] });
 });
 
+test("start frame accepts a duplicate term arriving at the keyword cap", () => {
+  const terms = Array.from({ length: 100 }, (_, i) => `k${i}`);
+  const frame = parseClientFrame(
+    JSON.stringify({ type: "start", keywords: [...terms, "k0"] }),
+  );
+  assert.deepEqual(frame, { type: "start", keywords: terms });
+});
+
 test("start frame rejects extra keys, non-string terms and over-limit terms", () => {
   assert.equal(
     parseClientFrame(JSON.stringify({ type: "start", keywords: [], prompt: "x" })),

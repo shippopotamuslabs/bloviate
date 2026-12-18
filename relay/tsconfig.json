@@ -1,1 +1,17 @@
-{"compilerOptions":{"esModuleInterop":true,"module":"commonjs","outDir":"lib","resolveJsonModule":true,"rootDir":"..","strict":true,"target":"ES2022"},"include":["src","../shared/src"]}
+{
+  // rootDir ".." spans the repo root so this build compiles the shared
+  // server core (../shared/src) alongside the relay. Output therefore
+  // nests: entrypoints live at lib/relay/src/*.js (package.json "main"
+  // and "start", the Dockerfile CMD, the smoke job's --args) and the
+  // shared core at lib/shared/src/*.js.
+  "compilerOptions": {
+    "esModuleInterop": true,
+    "module": "commonjs",
+    "outDir": "lib",
+    "resolveJsonModule": true,
+    "rootDir": "..",
+    "strict": true,
+    "target": "ES2022"
+  },
+  "include": ["src", "../shared/src"]
+}

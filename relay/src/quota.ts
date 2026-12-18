@@ -32,10 +32,6 @@ export {
   type QuotaFirestore,
   type QuotaTransaction,
 } from "../../shared/src/fairUseQuota";
-export {
-  TRANSCRIPTION_MAX_PER_DAY,
-  TRANSCRIPTION_MAX_PER_MONTH,
-} from "../../shared/src/transcriptionQuota";
 
 /**
  * Atomically reserve one transcription slot for a streaming session.
