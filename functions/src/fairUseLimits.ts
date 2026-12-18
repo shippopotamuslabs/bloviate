@@ -27,44 +27,18 @@ import {
   reserveFairUseSlotCore,
   usageDocPath,
   utcDateKeys,
+  type FairUseQuotaConfig,
   type QuotaFirestore,
-} from "../../../shared/src/fairUseQuota";
+} from "../../shared/src/fairUseQuota";
 
 export { usageDocPath, utcDateKeys };
 
-export type FairUseCounterConfig = {
-  collectionPath: (uid: string) => string;
-  maxPerDay: number;
-  maxPerMonth: number;
+/** The shared quota config plus the functions edge's own limit message. */
+export type FairUseCounterConfig = FairUseQuotaConfig & {
   limitMessage: string;
-  tokenCeiling?: {
-    maxNormalizedTokensPerMonth: number;
-  };
 };
 
 const ACCOUNTING_MAX_ATTEMPTS = 3;
-
-/** The admin Firestore behind the shared core's structural surface. */
-function adminQuotaFirestore(): QuotaFirestore<DocumentReference> {
-  const db = getFirestore();
-  return {
-    doc: (path) => db.doc(path),
-    runTransaction: (fn) =>
-      db.runTransaction(async (tx) =>
-        fn({
-          get: async (ref) => {
-            const snap = await tx.get(ref);
-            return {
-              data: () => snap.data() as Record<string, unknown> | undefined,
-            };
-          },
-          set: (ref, data, options) => {
-            tx.set(ref, data, { merge: options?.merge ?? false });
-          },
-        }),
-      ),
-  };
-}
 
 /**
  * Atomically reserve one call slot against the UTC day and month counters (and
@@ -78,9 +52,12 @@ export async function reserveFairUseSlot(
   config: FairUseCounterConfig,
   reserveNormalizedTokens = 0,
 ): Promise<{ dayUsed: number; monthUsed: number }> {
+  // The admin Firestore binds the shared core's structural surface
+  // directly — the same binding pattern as the relay edge.
+  const firestore: QuotaFirestore<DocumentReference> = getFirestore();
   try {
     return await reserveFairUseSlotCore(
-      adminQuotaFirestore(),
+      firestore,
       uid,
       dayKey,
       monthKey,

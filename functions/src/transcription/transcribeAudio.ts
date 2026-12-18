@@ -1,18 +1,12 @@
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { createLogger, hashUid } from "../observability/structuredLog";
-import { reserveFairUseSlot, utcDateKeys, type FairUseCounterConfig } from "../style/fairUseLimits";
+import { reserveFairUseSlot, utcDateKeys, type FairUseCounterConfig } from "../fairUseLimits";
 import {
   MAX_KEYWORD_CHARS,
   MAX_KEYWORDS,
   normalizeKeywords,
 } from "../../../shared/src/keywords";
-import {
-  TRANSCRIPTION_MAX_PER_DAY,
-  TRANSCRIPTION_MAX_PER_MONTH,
-  transcriptionCallsCollectionPath,
-} from "../../../shared/src/transcriptionQuota";
-
-export { MAX_KEYWORD_CHARS, MAX_KEYWORDS };
+import { TRANSCRIPTION_QUOTA_CONFIG } from "../../../shared/src/transcriptionQuota";
 
 /**
  * Cloud transcription broker (BLO-234). The Meta Model API key lives in
@@ -238,9 +232,7 @@ async function fetchMetaTranscription(
 const transcribeLogger = createLogger({ service: "transcribeAudio" });
 
 const TRANSCRIPTION_QUOTA: FairUseCounterConfig = {
-  collectionPath: transcriptionCallsCollectionPath,
-  maxPerDay: TRANSCRIPTION_MAX_PER_DAY,
-  maxPerMonth: TRANSCRIPTION_MAX_PER_MONTH,
+  ...TRANSCRIPTION_QUOTA_CONFIG,
   limitMessage: "Daily transcription limit reached. On-device dictation still works.",
 };
 

@@ -73,6 +73,12 @@ test("parse rejects trimmed over-length terms and over-cap vocabularies", () => 
   );
 });
 
+test("parse accepts a duplicate term arriving at the keyword cap", () => {
+  const terms = Array.from({ length: 100 }, (_, i) => `k${i}`);
+  const parsed = parseTranscribeAudioRequest(validData({ keywords: [...terms, "k0"] }));
+  assert.equal(parsed.keywords.length, 100);
+});
+
 test("parse rejects extra keys, wrong formats and oversized audio", () => {
   assert.throws(
     () => parseTranscribeAudioRequest(validData({ prompt: "free form" })),
