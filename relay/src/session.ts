@@ -29,6 +29,14 @@ const START_FRAME_TIMEOUT_MS = 10_000;
 const MAX_SESSION_MS = 11 * 60_000;
 /** Audio buffered before the provider session exists (~5s of 16 kHz PCM16). */
 const MAX_PENDING_AUDIO_BYTES = 160_000;
+/**
+ * Total audio budget for one session: 10 minutes of 16 kHz PCM16 —
+ * the client's own recording backstop. The session timer force-
+ * finishes at 11 minutes as a second net, but a byte budget binds
+ * regardless of how fast a client sends: past it the stream is
+ * abusive or broken, and the session fails to the fallback chain.
+ */
+const MAX_AUDIO_BYTES = 600 * 32_000;
 const HEARTBEAT_INTERVAL_MS = 30_000;
 
 export type SessionLog = (event: string, fields?: Record<string, unknown>) => void;
@@ -40,6 +48,8 @@ export type SessionDeps = {
   getApiKey: () => string | undefined;
   log: SessionLog;
   now?: () => number;
+  /** Test seam: the production default is MAX_AUDIO_BYTES. */
+  maxAudioBytes?: number;
 };
 
 type Phase =
@@ -219,6 +229,10 @@ export function handleClientSocket(
     if (isBinary) {
       const chunk = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
       audioBytes += chunk.length;
+      if (audioBytes > (deps.maxAudioBytes ?? MAX_AUDIO_BYTES)) {
+        fail("protocol", CloseCode.BAD_REQUEST);
+        return;
+      }
       if (meta) {
         meta.sendAudio(chunk);
       } else if (phase === "awaiting-start" || phase === "starting") {

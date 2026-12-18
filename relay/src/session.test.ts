@@ -213,6 +213,27 @@ test("audio sent before the provider exists flushes into it at creation", async 
   }
 });
 
+test("audio past the session budget fails the session", async () => {
+  const { close, metas, url } = await startRelay({ maxAudioBytes: 1_000 });
+  const client = connectClient(url);
+  try {
+    await client.opened;
+    client.socket.send(JSON.stringify({ type: "start", keywords: [] }));
+    await until(() => metas.length === 1, "provider session");
+    metas[0].ready();
+    await until(() => client.frames.length === 1, "ready frame");
+    client.socket.send(Buffer.alloc(600));
+    client.socket.send(Buffer.alloc(600));
+    await client.closed;
+    assert.deepEqual(client.frames[1], { type: "error", reason: "protocol" });
+    assert.equal(client.closeCode(), 4400);
+    assert.equal(metas[0].aborted, true);
+  } finally {
+    client.socket.terminate();
+    close();
+  }
+});
+
 test("a duplicate finish frame does not abort the turn", async () => {
   const { close, metas, url } = await startRelay({});
   const client = connectClient(url);
