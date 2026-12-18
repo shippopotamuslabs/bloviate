@@ -1,6 +1,18 @@
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { createLogger, hashUid } from "../observability/structuredLog";
 import { reserveFairUseSlot, utcDateKeys, type FairUseCounterConfig } from "../style/fairUseLimits";
+import {
+  MAX_KEYWORD_CHARS,
+  MAX_KEYWORDS,
+  normalizeKeywords,
+} from "../../../shared/src/keywords";
+import {
+  TRANSCRIPTION_MAX_PER_DAY,
+  TRANSCRIPTION_MAX_PER_MONTH,
+  transcriptionCallsCollectionPath,
+} from "../../../shared/src/transcriptionQuota";
+
+export { MAX_KEYWORD_CHARS, MAX_KEYWORDS };
 
 /**
  * Cloud transcription broker (BLO-234). The Meta Model API key lives in
@@ -19,8 +31,6 @@ import { reserveFairUseSlot, utcDateKeys, type FairUseCounterConfig } from "../s
  */
 
 export const MAX_AUDIO_BASE64_CHARS = 9_500_000;
-export const MAX_KEYWORDS = 100;
-export const MAX_KEYWORD_CHARS = 64;
 
 const META_TRANSCRIBE_URL = "https://api.meta.ai/v1/asr/transcribe";
 const META_FETCH_TIMEOUT_MS = 30_000;
@@ -64,25 +74,26 @@ export function parseTranscribeAudioRequest(data: unknown): TranscribeAudioReque
       `Audio must be at most ${MAX_AUDIO_BASE64_CHARS} base64 characters.`,
     );
   }
+  // Keyword caps and shaping are the shared core's (shared/src/keywords),
+  // identical to the streaming relay's start-frame parser: trim first,
+  // caps apply to the trimmed term, duplicates removed.
   const rawKeywords = data.keywords;
-  if (!Array.isArray(rawKeywords) || rawKeywords.length > MAX_KEYWORDS) {
+  if (!Array.isArray(rawKeywords)) {
     throw new HttpsError(
       "invalid-argument",
       `Keywords must be an array of at most ${MAX_KEYWORDS} terms.`,
     );
   }
-  const keywords: string[] = [];
-  for (const term of rawKeywords) {
-    if (typeof term !== "string" || term.length > MAX_KEYWORD_CHARS) {
-      throw new HttpsError(
-        "invalid-argument",
-        `Each keyword must be a string of at most ${MAX_KEYWORD_CHARS} characters.`,
-      );
-    }
-    const trimmed = term.trim();
-    if (trimmed.length > 0) keywords.push(trimmed);
+  const normalized = normalizeKeywords(rawKeywords);
+  if (!normalized.ok) {
+    throw new HttpsError(
+      "invalid-argument",
+      normalized.reason === "count"
+        ? `Keywords must be an array of at most ${MAX_KEYWORDS} terms.`
+        : `Each keyword must be a string of at most ${MAX_KEYWORD_CHARS} characters.`,
+    );
   }
-  return { audioBase64, keywords };
+  return { audioBase64, keywords: normalized.keywords };
 }
 
 export type TranscribeAudioAuth = {
@@ -227,9 +238,9 @@ async function fetchMetaTranscription(
 const transcribeLogger = createLogger({ service: "transcribeAudio" });
 
 const TRANSCRIPTION_QUOTA: FairUseCounterConfig = {
-  collectionPath: (uid) => `users/${uid}/transcriptionCalls`,
-  maxPerDay: 300,
-  maxPerMonth: 3000,
+  collectionPath: transcriptionCallsCollectionPath,
+  maxPerDay: TRANSCRIPTION_MAX_PER_DAY,
+  maxPerMonth: TRANSCRIPTION_MAX_PER_MONTH,
   limitMessage: "Daily transcription limit reached. On-device dictation still works.",
 };
 

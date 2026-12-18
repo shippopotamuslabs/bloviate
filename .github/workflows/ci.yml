@@ -111,6 +111,7 @@ jobs:
           filters: |
             functions:
               - 'functions/**/*'
+              - 'shared/**/*'
               - 'firestore.rules'
               - 'storage.rules'
               - 'firebase.json'

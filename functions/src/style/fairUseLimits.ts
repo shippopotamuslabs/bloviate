@@ -1,6 +1,16 @@
 /**
- * Shared fair-use quota counters and normalized usage accounting for LLM-backed
- * callables (`generateCustomStyle`, `styleText`).
+ * Fair-use quota surface for the Firebase functions codebase.
+ *
+ * The reservation core — date keys, counter layout, caps check and the
+ * reservation transaction — lives in the shared server module
+ * (`shared/src/fairUseQuota.ts`), consumed by both this codebase and
+ * the Cloud Run ASR relay so the counters they share can never drift
+ * (BLO-235). This file is the functions edge over that core: it binds
+ * the core to the admin Firestore and maps the core's scoped
+ * `QuotaExceededError` to the scope-less `resource-exhausted`
+ * HttpsError the callables have always thrown, with each caller's own
+ * limit message. Normalized-token accounting stays here: only the
+ * style family uses it.
  *
  * Firestore layout:
  * - Day/month counters: `<collectionPath(uid)>/{yyyy-MM-dd}` and `{yyyy-MM}` `{ count }`
@@ -9,8 +19,18 @@
  *   token budget).
  * - Monthly normalized usage: `users/{uid}/usage/{yyyy-MM}` `{ normalizedTokensUsed }`
  */
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, type DocumentReference } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
+import {
+  QuotaExceededError,
+  numericField,
+  reserveFairUseSlotCore,
+  usageDocPath,
+  utcDateKeys,
+  type QuotaFirestore,
+} from "../../../shared/src/fairUseQuota";
+
+export { usageDocPath, utcDateKeys };
 
 export type FairUseCounterConfig = {
   collectionPath: (uid: string) => string;
@@ -24,19 +44,26 @@ export type FairUseCounterConfig = {
 
 const ACCOUNTING_MAX_ATTEMPTS = 3;
 
-/** UTC `yyyy-MM-dd` + `yyyy-MM` keys for an epoch-millis timestamp. */
-export function utcDateKeys(nowEpochMillis: number): { dayKey: string; monthKey: string } {
-  const iso = new Date(nowEpochMillis).toISOString();
-  return { dayKey: iso.slice(0, 10), monthKey: iso.slice(0, 7) };
-}
-
-export function usageDocPath(uid: string, monthKey: string): string {
-  return `users/${uid}/usage/${monthKey}`;
-}
-
-function numericField(data: Record<string, unknown> | undefined, field: string): number {
-  const value = data?.[field];
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+/** The admin Firestore behind the shared core's structural surface. */
+function adminQuotaFirestore(): QuotaFirestore<DocumentReference> {
+  const db = getFirestore();
+  return {
+    doc: (path) => db.doc(path),
+    runTransaction: (fn) =>
+      db.runTransaction(async (tx) =>
+        fn({
+          get: async (ref) => {
+            const snap = await tx.get(ref);
+            return {
+              data: () => snap.data() as Record<string, unknown> | undefined,
+            };
+          },
+          set: (ref, data, options) => {
+            tx.set(ref, data, { merge: options?.merge ?? false });
+          },
+        }),
+      ),
+  };
 }
 
 /**
@@ -51,47 +78,21 @@ export async function reserveFairUseSlot(
   config: FairUseCounterConfig,
   reserveNormalizedTokens = 0,
 ): Promise<{ dayUsed: number; monthUsed: number }> {
-  const db = getFirestore();
-  const collection = config.collectionPath(uid);
-  const dayRef = db.doc(`${collection}/${dayKey}`);
-  const monthRef = db.doc(`${collection}/${monthKey}`);
-  const usageRef = config.tokenCeiling ? db.doc(usageDocPath(uid, monthKey)) : null;
-
-  return db.runTransaction(async (tx) => {
-    const [daySnap, monthSnap, usageSnap] = await Promise.all([
-      tx.get(dayRef),
-      tx.get(monthRef),
-      usageRef ? tx.get(usageRef) : Promise.resolve(null),
-    ]);
-    const day = numericField(daySnap.data() as Record<string, unknown> | undefined, "count");
-    const monthData = monthSnap.data() as Record<string, unknown> | undefined;
-    const month = numericField(monthData, "count");
-
-    if (day + 1 > config.maxPerDay || month + 1 > config.maxPerMonth) {
+  try {
+    return await reserveFairUseSlotCore(
+      adminQuotaFirestore(),
+      uid,
+      dayKey,
+      monthKey,
+      config,
+      reserveNormalizedTokens,
+    );
+  } catch (err) {
+    if (err instanceof QuotaExceededError) {
       throw new HttpsError("resource-exhausted", config.limitMessage);
     }
-
-    const monthUpdate: Record<string, number> = { count: month + 1 };
-    if (config.tokenCeiling) {
-      const reservedTokens = numericField(monthData, "reservedNormalizedTokens");
-      const actualTokens = numericField(
-        usageSnap?.data() as Record<string, unknown> | undefined,
-        "normalizedTokensUsed",
-      );
-      const effectiveTokens = Math.max(reservedTokens, actualTokens);
-      if (
-        effectiveTokens + reserveNormalizedTokens >
-        config.tokenCeiling.maxNormalizedTokensPerMonth
-      ) {
-        throw new HttpsError("resource-exhausted", config.limitMessage);
-      }
-      monthUpdate.reservedNormalizedTokens = effectiveTokens + reserveNormalizedTokens;
-    }
-
-    tx.set(dayRef, { count: day + 1 }, { merge: true });
-    tx.set(monthRef, monthUpdate, { merge: true });
-    return { dayUsed: day + 1, monthUsed: month + 1 };
-  });
+    throw err;
+  }
 }
 
 /**
