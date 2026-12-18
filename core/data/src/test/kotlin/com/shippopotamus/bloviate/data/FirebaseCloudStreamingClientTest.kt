@@ -4,6 +4,7 @@ import com.shippopotamus.bloviate.application.port.AuthState
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionOutcome
 import com.shippopotamus.bloviate.domain.model.PersonalDictionary
 import com.shippopotamus.bloviate.testing.FakeAuthSession
+import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionTelemetryPort
 import com.shippopotamus.bloviate.testing.FakeDictionaryPort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.runCurrent
@@ -70,8 +71,10 @@ class FirebaseCloudStreamingClientTest {
         ),
     )
 
+    private val telemetry = FakeCloudTranscriptionTelemetryPort()
+
     private fun clientIn(scope: CoroutineScope): FirebaseCloudStreamingClient =
-        FirebaseCloudStreamingClient(gateway, auth, dictionary, scope)
+        FirebaseCloudStreamingClient(gateway, auth, dictionary, telemetry, scope)
 
     @Test
     fun `begin opens with dictionary keywords and pre-ready audio flushes on ready`() = runTest {
@@ -130,6 +133,31 @@ class FirebaseCloudStreamingClientTest {
             CloudTranscriptionOutcome.Unavailable(reason = "provider-unavailable"),
             client.awaitOutcome(),
         )
+    }
+
+    @Test
+    fun `a stream death records its reason to telemetry`() = runTest {
+        val client = clientIn(backgroundScope)
+        client.begin()
+        runCurrent()
+        gateway.listener?.onReady("sess-1")
+        gateway.listener?.onFailure("provider-unavailable")
+        client.awaitOutcome()
+
+        // BLO-236: the death reason leaves the device, not just logcat.
+        assertEquals(listOf("provider-unavailable"), telemetry.streamUnavailableReasons)
+    }
+
+    @Test
+    fun `a transcribed stream records no telemetry death`() = runTest {
+        val client = clientIn(backgroundScope)
+        client.begin()
+        runCurrent()
+        gateway.listener?.onReady("sess-1")
+        gateway.listener?.onFinal("hello world")
+        client.awaitOutcome()
+
+        assertEquals(emptyList<String>(), telemetry.streamUnavailableReasons)
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.shippopotamus.bloviate.data
 
 import android.util.Log
 import com.shippopotamus.bloviate.application.port.AuthSessionPort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionTelemetryPort
 import com.shippopotamus.bloviate.application.port.CloudStreamingPort
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionOutcome
 import com.shippopotamus.bloviate.application.port.DictionaryPort
@@ -40,6 +41,7 @@ class FirebaseCloudStreamingClient @Inject constructor(
     private val gateway: CloudStreamingGateway,
     private val auth: AuthSessionPort,
     private val dictionary: DictionaryPort,
+    private val telemetry: CloudTranscriptionTelemetryPort,
     private val scope: CoroutineScope,
 ) : CloudStreamingPort {
 
@@ -178,6 +180,7 @@ class FirebaseCloudStreamingClient @Inject constructor(
         consume(pending)
         if (result == null) {
             Log.d(TAG, "stream outcome=unavailable reason=stream-timeout")
+            telemetry.recordStreamUnavailable("stream-timeout")
             return CloudTranscriptionOutcome.Unavailable(reason = "stream-timeout")
         }
         return result
@@ -253,6 +256,14 @@ class FirebaseCloudStreamingClient @Inject constructor(
         if (phase == Phase.SETTLED || phase == Phase.IDLE) return
         phase = Phase.SETTLED
         mutablePartial.value = null
+        // BLO-236: a stream that settles unavailable died somewhere —
+        // its reason code leaves the device so the silent route into
+        // the fallback chain is diagnosable without adb. The telemetry
+        // port is fail-safe by contract, so calling it under the lock
+        // can never throw into the settle.
+        if (result is CloudTranscriptionOutcome.Unavailable) {
+            telemetry.recordStreamUnavailable(result.reason)
+        }
         outcome?.complete(result)
     }
 

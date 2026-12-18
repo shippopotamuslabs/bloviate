@@ -59,7 +59,10 @@ import com.shippopotamus.bloviate.application.port.ParakeetModelStorePort
 import com.shippopotamus.bloviate.application.port.ProcessingModePreferencePort
 import com.shippopotamus.bloviate.application.port.RecordingSessionPort
 import com.shippopotamus.bloviate.application.port.StylePreferencePort
+import com.shippopotamus.bloviate.application.port.BubbleVisibilityTelemetryPort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionTelemetryPort
 import com.shippopotamus.bloviate.application.port.StyleTelemetryPort
+import com.shippopotamus.bloviate.data.CrashlyticsBubbleTelemetry
 import com.shippopotamus.bloviate.data.CrashlyticsStyleTelemetry
 import com.shippopotamus.bloviate.domain.port.TextPostProcessor
 import com.shippopotamus.bloviate.application.port.TranscriptionEngine
@@ -157,6 +160,18 @@ abstract class VoiceModule {
     /** Cloud-styling outcome telemetry (BLO-167) behind its application port. */
     @Binds
     abstract fun bindStyleTelemetryPort(telemetry: CrashlyticsStyleTelemetry): StyleTelemetryPort
+
+    /** Bubble-visibility telemetry (BLO-236) behind its narrow application port. */
+    @Binds
+    abstract fun bindBubbleVisibilityTelemetryPort(
+        telemetry: CrashlyticsBubbleTelemetry,
+    ): BubbleVisibilityTelemetryPort
+
+    /** Cloud-transcription telemetry (BLO-236) behind its narrow application port. */
+    @Binds
+    abstract fun bindCloudTranscriptionTelemetryPort(
+        telemetry: CrashlyticsBubbleTelemetry,
+    ): CloudTranscriptionTelemetryPort
 
     /** The raw custom-styles callable surface (BLO-25 S4) behind its narrow gateway interface. */
     @Binds

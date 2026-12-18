@@ -2,6 +2,7 @@ package com.shippopotamus.bloviate.application.usecase
 
 import com.shippopotamus.bloviate.domain.evaluator.BubbleVisibilityReducer
 import com.shippopotamus.bloviate.domain.model.BubbleVisibilityCommand
+import com.shippopotamus.bloviate.domain.model.BubbleVisibilitySnapshot
 import com.shippopotamus.bloviate.application.port.FieldFocusPort
 import com.shippopotamus.bloviate.application.port.KeyboardVisibilityPort
 import kotlinx.coroutines.flow.Flow
@@ -83,4 +84,11 @@ class ObserveBubbleVisibilityUseCase @Inject constructor(
      * [BubbleVisibilityReducer.describeStateForLog].
      */
     fun describeStateForLog(): String = reducer.describeStateForLog()
+
+    /**
+     * The visibility machine's inputs and belief in field form, for
+     * telemetry custom keys (BLO-236). See
+     * [BubbleVisibilityReducer.snapshot].
+     */
+    fun snapshot(): BubbleVisibilitySnapshot = reducer.snapshot()
 }

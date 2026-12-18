@@ -350,6 +350,31 @@ class BubbleVisibilityReducerTest {
         assertEquals(BubbleVisibilityCommand.HideBubble, reducer.onWindowVisibilityChanged(true))
     }
 
+    @Test
+    fun `snapshot carries the machine inputs and belief in field form`() {
+        reducer.onKeyboardVisibilityChanged(true)
+        reducer.onFocusState(FieldFocusState.EditableFocus(PACKAGE_A))
+
+        val snapshot = reducer.snapshot()
+
+        // BLO-236: telemetry keys ride this snapshot — the focus state
+        // itself (kind and package derive from the type), never content.
+        assertEquals(FieldFocusState.EditableFocus(PACKAGE_A), snapshot.focusState)
+        assertTrue(snapshot.keyboardVisible)
+        assertFalse(snapshot.barActive)
+        assertFalse(snapshot.dismissedThisFieldSession)
+        assertTrue(snapshot.bubbleVisible)
+    }
+
+    @Test
+    fun `snapshot of a fresh machine is the no-focus resting state`() {
+        val snapshot = reducer.snapshot()
+
+        assertEquals(FieldFocusState.NoEditableFocus, snapshot.focusState)
+        assertFalse(snapshot.keyboardVisible)
+        assertFalse(snapshot.bubbleVisible)
+    }
+
     private companion object {
         const val PACKAGE_A = "com.example.host.a"
         const val PACKAGE_B = "com.example.host.b"

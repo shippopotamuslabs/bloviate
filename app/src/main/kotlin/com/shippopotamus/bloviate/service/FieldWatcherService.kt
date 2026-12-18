@@ -17,6 +17,8 @@ import com.shippopotamus.bloviate.domain.evaluator.TextSplicer
 import com.shippopotamus.bloviate.domain.model.FieldFocusState
 import com.shippopotamus.bloviate.domain.model.FocusedNodeSnapshot
 import com.shippopotamus.bloviate.domain.model.WatcherWindowSnapshot
+import com.shippopotamus.bloviate.domain.model.WatchdogExpired
+import com.shippopotamus.bloviate.application.port.BubbleVisibilityTelemetryPort
 import com.shippopotamus.bloviate.application.port.FieldFocusPort
 import com.shippopotamus.bloviate.application.port.KeyboardVisibilityPort
 import com.shippopotamus.bloviate.application.port.ShadePresencePort
@@ -108,6 +110,9 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
 
     @Inject
     lateinit var watcherConnectionPort: WatcherConnectionPort
+
+    @Inject
+    lateinit var bubbleTelemetry: BubbleVisibilityTelemetryPort
 
     @Inject
     lateinit var insertionBridge: FieldWatcherBridge
@@ -260,6 +265,9 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
         if (state != lastPublishedState) {
             lastPublishedState = state
             Log.d(TAG, "focus state -> ${state.describeForLog()}")
+            // BLO-236: the same transition also leaves the device, so a
+            // no-show repro is diagnosable without adb.
+            bubbleTelemetry.recordFocusTransition(state)
         }
         refreshKeyboardWatchdog()
     }
@@ -289,6 +297,7 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
             lastKeyboardVisible = visible
             val origin = if (fromWatchdog) " via watchdog poll $watchdogPolls" else ""
             Log.d(TAG, "keyboard visible -> $visible$origin (window types: ${currentWindows.typeCensus()})")
+            bubbleTelemetry.recordKeyboardTransition(visible, currentWindows.typeCensus())
         }
         refreshKeyboardWatchdog()
     }
@@ -365,6 +374,7 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
     }
 
     private fun disarmKeyboardWatchdog(reason: KeyboardWatchdogPolicy.StopReason) {
+        val wasMirrored = watchdogMirrored
         watchdogHandler.removeCallbacks(watchdogTick)
         watchdogArmedAtMs = null
         watchdogMirrored = false
@@ -376,6 +386,20 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
             "keyboard watchdog stopped: $reason after $watchdogPolls polls " +
                 "(window types: ${windows.typeCensus()})",
         )
+        // BLO-236: an arm that expires unconverged is the diagnosable
+        // no-show moment — it leaves the device as telemetry keys and
+        // a log line carrying the stuck signals and the census.
+        if (reason == KeyboardWatchdogPolicy.StopReason.EXPIRED) {
+            bubbleTelemetry.recordWatchdogExpired(
+                WatchdogExpired(
+                    focusState = lastPublishedState,
+                    keyboardVisible = lastKeyboardVisible,
+                    windowCensus = windows.typeCensus(),
+                    mirrored = wasMirrored,
+                    polls = watchdogPolls,
+                ),
+            )
+        }
     }
 
     /** Stop polling without a policy reason (service unbinding/destroying). */
@@ -490,12 +514,6 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
             isPassword = isPassword,
             className = className?.toString(),
         )
-
-    private fun FieldFocusState.describeForLog(): String = when (this) {
-        FieldFocusState.NoEditableFocus -> "NoEditableFocus"
-        is FieldFocusState.EditableFocus -> "EditableFocus(package=$packageName)"
-        is FieldFocusState.PasswordFocus -> "PasswordFocus(package=$packageName)"
-    }
 
     private companion object {
         const val TAG = "FieldWatcher"

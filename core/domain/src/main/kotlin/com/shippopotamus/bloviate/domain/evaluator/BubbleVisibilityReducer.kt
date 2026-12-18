@@ -1,6 +1,7 @@
 package com.shippopotamus.bloviate.domain.evaluator
 
 import com.shippopotamus.bloviate.domain.model.BubbleVisibilityCommand
+import com.shippopotamus.bloviate.domain.model.BubbleVisibilitySnapshot
 import com.shippopotamus.bloviate.domain.model.FieldFocusState
 import javax.inject.Inject
 
@@ -154,15 +155,22 @@ class BubbleVisibilityReducer @Inject constructor() {
      * appearing (or never hiding) resolves to the exact stuck signal
      * from this line alone.
      */
-    fun describeStateForLog(): String {
-        val focus = when (val focusState = lastFocusState) {
-            FieldFocusState.NoEditableFocus -> "NoEditableFocus"
-            is FieldFocusState.EditableFocus -> "EditableFocus(${focusState.packageName})"
-            is FieldFocusState.PasswordFocus -> "PasswordFocus(${focusState.packageName})"
-        }
-        return "focus=$focus keyboardVisible=$keyboardVisible barActive=$barActive " +
+    fun describeStateForLog(): String =
+        "focus=${lastFocusState.describeForLog()} keyboardVisible=$keyboardVisible barActive=$barActive " +
             "dismissedThisFieldSession=$dismissedThisFieldSession bubbleVisible=$bubbleVisible"
-    }
+
+    /**
+     * The machine's inputs and belief in field form (BLO-236): the
+     * structured twin of [describeStateForLog], for telemetry custom
+     * keys. The focus signal rides as the state itself.
+     */
+    fun snapshot(): BubbleVisibilitySnapshot = BubbleVisibilitySnapshot(
+        focusState = lastFocusState,
+        keyboardVisible = keyboardVisible,
+        barActive = barActive,
+        dismissedThisFieldSession = dismissedThisFieldSession,
+        bubbleVisible = bubbleVisible,
+    )
 
     /** Forget visibility, dismissal, and both signal states; called when the owning service is destroyed. */
     fun reset() {

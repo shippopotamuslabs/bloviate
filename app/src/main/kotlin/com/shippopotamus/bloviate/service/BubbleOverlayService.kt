@@ -43,6 +43,7 @@ import com.shippopotamus.bloviate.domain.model.ScreenBounds
 import com.shippopotamus.bloviate.application.port.ActiveModelStorePort
 import com.shippopotamus.bloviate.application.port.CloudStreamingPort
 import com.shippopotamus.bloviate.application.port.BubbleOverlayAccessPort
+import com.shippopotamus.bloviate.application.port.BubbleVisibilityTelemetryPort
 import com.shippopotamus.bloviate.application.port.BubbleServiceStatePort
 import com.shippopotamus.bloviate.application.port.EnginePreferencePort
 import com.shippopotamus.bloviate.application.port.MicPermissionPort
@@ -160,6 +161,9 @@ class BubbleOverlayService : Service() {
 
     @Inject
     lateinit var cloudStreaming: CloudStreamingPort
+
+    @Inject
+    lateinit var bubbleTelemetry: BubbleVisibilityTelemetryPort
 
     @Inject
     lateinit var micPermission: MicPermissionPort
@@ -577,6 +581,16 @@ class BubbleOverlayService : Service() {
                 "${observeBubbleVisibility.describeStateForLog()}; window visible: $windowVisible",
         )
         val corrective = observeBubbleVisibility.onWindowVisibilityChanged(windowVisible)
+        // BLO-236: the same decision leaves the device — recorded AFTER
+        // reconciliation, so the snapshot is the machine's resynced
+        // belief, and the window's actual visibility rides along: a
+        // swallowed show is distinguishable off-device from one that
+        // materialized.
+        bubbleTelemetry.recordVisibilityCommand(
+            command,
+            observeBubbleVisibility.snapshot(),
+            windowVisible,
+        )
         if (corrective != null) {
             Log.d(TAG, "visibility reconcile: window shown but not desired; applying $corrective")
             applyCommand(corrective)
