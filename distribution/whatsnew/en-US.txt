@@ -1,1 +1,1 @@
-While you dictate with cloud streaming, the live text under the bubble now shows your newest words. Long dictations used to freeze that caption on the opening words; it now follows the tail of what you are saying.
+Dictation now lands in apps whose text fields Android could not detect before, like Muse: when the usual field lookup misses, Bloviate searches the window for the focused field and inserts there. Password fields are still refused. Failed insertions now leave a diagnostic record, so a miss can be investigated without a cable.
