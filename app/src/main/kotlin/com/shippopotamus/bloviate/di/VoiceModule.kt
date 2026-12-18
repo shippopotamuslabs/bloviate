@@ -14,7 +14,10 @@ import com.shippopotamus.bloviate.data.SelectedModelStore
 import com.shippopotamus.bloviate.data.SelectingTranscriptionEngine
 import com.shippopotamus.bloviate.data.WhisperModelStore
 import com.shippopotamus.bloviate.data.AccountDeletionGateway
+import com.shippopotamus.bloviate.data.CloudStreamingGateway
 import com.shippopotamus.bloviate.data.CloudTranscriptionGateway
+import com.shippopotamus.bloviate.data.FirebaseCloudStreamingClient
+import com.shippopotamus.bloviate.data.OkHttpCloudStreamingGateway
 import com.shippopotamus.bloviate.data.CustomStyleGenerationGateway
 import com.shippopotamus.bloviate.data.CustomStyleSyncGateway
 import com.shippopotamus.bloviate.data.DataStoreProcessingModePreferenceStore
@@ -40,6 +43,7 @@ import com.shippopotamus.bloviate.application.port.ActiveModelStorePort
 import com.shippopotamus.bloviate.application.port.AuthSessionPort
 import com.shippopotamus.bloviate.application.port.AudioCapturePort
 import com.shippopotamus.bloviate.application.port.AccountDeletionPort
+import com.shippopotamus.bloviate.application.port.CloudStreamingPort
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionPort
 import com.shippopotamus.bloviate.application.port.CustomStyleGenerationPort
 import com.shippopotamus.bloviate.application.port.CustomStyleStorePort
@@ -104,6 +108,16 @@ abstract class VoiceModule {
     /** Cloud transcription via the broker Function (BLO-234) behind its application port. */
     @Binds
     abstract fun bindCloudTranscriptionPort(client: FirebaseCloudTranscriptionClient): CloudTranscriptionPort
+
+    /** The raw ASR relay WebSocket surface (BLO-235) behind its narrow gateway interface. */
+    @Binds
+    abstract fun bindCloudStreamingGateway(
+        gateway: OkHttpCloudStreamingGateway,
+    ): CloudStreamingGateway
+
+    /** Live cloud streaming via the ASR relay (BLO-235) behind its application port. */
+    @Binds
+    abstract fun bindCloudStreamingPort(client: FirebaseCloudStreamingClient): CloudStreamingPort
 
     @Binds
     abstract fun bindActiveModelStorePort(store: SelectedModelStore): ActiveModelStorePort

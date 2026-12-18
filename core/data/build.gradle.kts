@@ -50,6 +50,10 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.functions)
     implementation(libs.firebase.crashlytics)
+    // BLO-235: App Check tokens for the ASR relay handshake, and OkHttp
+    // for its WebSocket. The provider is installed by the app module.
+    implementation(libs.firebase.appcheck)
+    implementation(libs.okhttp)
 
     // Google Sign-In via Credential Manager (ENC-197): pins mirror
     // Stratum's catalog exactly.

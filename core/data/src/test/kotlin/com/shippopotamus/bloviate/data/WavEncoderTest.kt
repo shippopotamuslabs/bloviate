@@ -50,6 +50,17 @@ class WavEncoderTest {
         assertEquals(WavEncoder.encode(FloatArray(123)).size, WavEncoder.byteSize(123))
     }
 
+    @Test
+    fun `headerless PCM16 matches the WAV data section byte for byte`() {
+        val samples = floatArrayOf(0f, 1f, -1f, 0.5f, -0.25f)
+
+        val wav = WavEncoder.encode(samples)
+        val pcm = WavEncoder.encodePcm16(samples)
+
+        assertEquals(samples.size * 2, pcm.size)
+        assertEquals(wav.copyOfRange(44, wav.size).toList(), pcm.toList())
+    }
+
     private fun ByteArray.decodeAscii(from: Int, until: Int): String =
         String(copyOfRange(from, until), Charsets.US_ASCII)
 }

@@ -4,6 +4,7 @@ import com.shippopotamus.bloviate.domain.model.DictationEngine
 import com.shippopotamus.bloviate.domain.model.ModelState
 import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.application.port.CloudTranscriptionOutcome
+import com.shippopotamus.bloviate.testing.FakeCloudStreamingPort
 import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionPort
 import com.shippopotamus.bloviate.testing.FakeDictionaryPort
 import com.shippopotamus.bloviate.testing.FakeEnginePreferencePort
@@ -43,7 +44,8 @@ class SelectingTranscriptionEngineTest {
     private val fakePreference = FakeEnginePreferencePort(DictationEngine.WHISPER)
 
     private val fakeCloudPort = FakeCloudTranscriptionPort()
-    private val cloudEngine = MetaCloudTranscriptionEngine(fakeCloudPort, FakeDictionaryPort())
+    private val cloudEngine =
+        MetaCloudTranscriptionEngine(fakeCloudPort, FakeCloudStreamingPort(), FakeDictionaryPort())
     private val fakeModePreference = FakeProcessingModePreferencePort()
 
     private val selector = SelectingTranscriptionEngine(

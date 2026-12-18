@@ -26,13 +26,24 @@ object WavEncoder {
         val dataBytes = samples.size * (BITS_PER_SAMPLE / 8)
         val out = ByteArrayOutputStream(byteSize(samples.size))
         writeHeader(out, dataBytes)
-        for (sample in samples) {
+        out.write(encodePcm16(samples))
+        return out.toByteArray()
+    }
+
+    /**
+     * Encodes [samples] as headerless signed 16-bit little-endian PCM —
+     * the frame payload the ASR relay streams to the realtime endpoint
+     * (BLO-235), which takes raw PCM, not a WAV container.
+     */
+    fun encodePcm16(samples: FloatArray): ByteArray {
+        val bytes = ByteArray(samples.size * (BITS_PER_SAMPLE / 8))
+        for ((index, sample) in samples.withIndex()) {
             val clamped = sample.coerceIn(-1f, 1f)
             val pcm = (clamped * Short.MAX_VALUE).toInt()
-            out.write(pcm and 0xFF)
-            out.write((pcm shr 8) and 0xFF)
+            bytes[index * 2] = (pcm and 0xFF).toByte()
+            bytes[index * 2 + 1] = ((pcm shr 8) and 0xFF).toByte()
         }
-        return out.toByteArray()
+        return bytes
     }
 
     private fun writeHeader(out: ByteArrayOutputStream, dataBytes: Int) {
