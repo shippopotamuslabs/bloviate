@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.shippopotamus.bloviate.BuildConfig
 import com.shippopotamus.bloviate.application.port.AccountDeletionOutcome
 import com.shippopotamus.bloviate.application.port.AuthState
-import com.shippopotamus.bloviate.application.port.CloudTranscriptionStatus
 import com.shippopotamus.bloviate.application.port.BubbleStartRequest
 import com.shippopotamus.bloviate.application.port.LastStyledResult
 import com.shippopotamus.bloviate.application.port.LiveSetupState
@@ -66,7 +65,8 @@ import javax.inject.Inject
  * inputs (ENC-142): the bubble pipeline consumes it directly, and
  * Setup no longer renders a focus readout.
  */
-@Suppress("LongParameterList", "TooManyFunctions") // One injected use case and one handler per capability, per the ViewModel rules.
+// One injected use case and one handler per capability, per the ViewModel rules.
+@Suppress("LongParameterList", "TooManyFunctions")
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val observeLiveSetupState: ObserveLiveSetupStateUseCase,
@@ -110,12 +110,6 @@ class MainViewModel @Inject constructor(
                 }
             }
         }
-        // Desired-state convergence (BLO-189): the trigger, not the
-        // decision — the use case re-checks its gates and is the one
-        // decision point both this foreground start and the boot
-        // receiver funnel through. distinctUntilChanged makes one
-        // attempt per entry into the due state; a refused start waits
-        // for the manual refresh in Setup instead of retrying.
         // Cloud status (BLO-234): entering cloud mode asks the broker
         // whether it is configured, so the mode card can show an honest
         // state instead of a toggle that silently cannot work.
@@ -126,6 +120,12 @@ class MainViewModel @Inject constructor(
                     if (mode == ProcessingMode.CLOUD) refreshCloudTranscriptionStatus()
                 }
         }
+        // Desired-state convergence (BLO-189): the trigger, not the
+        // decision — the use case re-checks its gates and is the one
+        // decision point both this foreground start and the boot
+        // receiver funnel through. distinctUntilChanged makes one
+        // attempt per entry into the due state; a refused start waits
+        // for the manual refresh in Setup instead of retrying.
         viewModelScope.launch {
             observeLiveSetupState().map { state ->
                 state.authState is AuthState.Authenticated &&
@@ -259,14 +259,7 @@ class MainViewModel @Inject constructor(
      * status refresh follows from the mode change in [init].
      */
     fun onSelectProcessingMode(mode: ProcessingModeUi) {
-        viewModelScope.launch {
-            selectProcessingMode(
-                when (mode) {
-                    ProcessingModeUi.ON_DEVICE -> ProcessingMode.ON_DEVICE
-                    ProcessingModeUi.CLOUD -> ProcessingMode.CLOUD
-                },
-            )
-        }
+        viewModelScope.launch { selectProcessingMode(mode.toDomain()) }
     }
 
     /** Bubble opacity slider committed: persists just that field of the current appearance. */
@@ -578,8 +571,8 @@ class MainViewModel @Inject constructor(
             parakeetModelStatus = mapModelStatus(live.parakeetModelState),
             selectedEngine = mapEngine(live.selectedEngine),
             engineFallback = mapEngineFallback(live),
-            selectedMode = mapMode(live.selectedMode),
-            cloudStatus = mapCloudStatus(live.cloudStatus),
+            selectedMode = live.selectedMode.toUi(),
+            cloudStatus = live.cloudStatus.toUi(),
             bubbleAppearance = live.bubbleAppearance.toUi(),
             bubbleEnabled = !live.residentPresence.userStopped,
             autoStartEnabled = live.residentPresence.autoStartEnabled,
@@ -639,20 +632,6 @@ private fun ReportReasonUi.toDomain(): OutputReportReason =
         ReportReasonUi.HATEFUL -> OutputReportReason.HATEFUL
         ReportReasonUi.WRONG -> OutputReportReason.WRONG
         ReportReasonUi.OTHER -> OutputReportReason.OTHER
-    }
-
-private fun mapMode(mode: ProcessingMode): ProcessingModeUi =
-    when (mode) {
-        ProcessingMode.ON_DEVICE -> ProcessingModeUi.ON_DEVICE
-        ProcessingMode.CLOUD -> ProcessingModeUi.CLOUD
-    }
-
-private fun mapCloudStatus(status: CloudTranscriptionStatus): CloudStatusUi =
-    when (status) {
-        CloudTranscriptionStatus.UNKNOWN -> CloudStatusUi.CHECKING
-        CloudTranscriptionStatus.AVAILABLE -> CloudStatusUi.READY
-        CloudTranscriptionStatus.UNCONFIGURED -> CloudStatusUi.NOT_SET_UP
-        CloudTranscriptionStatus.UNREACHABLE -> CloudStatusUi.NO_CONNECTION
     }
 
 private fun mapEngine(engine: DictationEngine): DictationEngineUi =

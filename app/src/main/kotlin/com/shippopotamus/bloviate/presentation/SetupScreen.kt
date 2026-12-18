@@ -1493,13 +1493,12 @@ private fun SetupFooter(uiState: MainUiState, modifier: Modifier = Modifier) {
 
 private const val ENGINE_SEGMENT_COUNT = 2
 
-@Suppress("UnusedPrivateMember") // Invoked by the IDE preview renderer, not from code.
-@Preview(name = "Empty - Dark", showBackground = true)
+/** Shared preview shell: every Setup preview renders the real screen over no-op callbacks. */
 @Composable
-private fun SetupScreenEmptyPreview() {
+private fun SetupScreenPreview(state: MainUiState) {
     PreviewTheme {
         SetupScreen(
-            uiState = MainUiState(),
+            uiState = state,
             onOpenAccessibilitySettings = {},
             onOpenOverlaySettings = {},
             onOpenBatterySettings = {},
@@ -1533,12 +1532,20 @@ private fun SetupScreenEmptyPreview() {
 }
 
 @Suppress("UnusedPrivateMember") // Invoked by the IDE preview renderer, not from code.
+@Preview(name = "Empty - Dark", showBackground = true)
+@Composable
+private fun SetupScreenEmptyPreview() {
+    SetupScreenPreview(
+        MainUiState(),
+    )
+}
+
+@Suppress("UnusedPrivateMember") // Invoked by the IDE preview renderer, not from code.
 @Preview(name = "Populated - Dark", showBackground = true)
 @Composable
 private fun SetupScreenPopulatedPreview() {
-    PreviewTheme {
-        SetupScreen(
-            uiState = MainUiState(
+    SetupScreenPreview(
+        MainUiState(
                 watcherEnabled = true,
                 watcherConnected = true,
                 overlayPermissionGranted = true,
@@ -1556,45 +1563,15 @@ private fun SetupScreenPopulatedPreview() {
                     tint = BubbleTintUi.SKY,
                 ),
             ),
-            onOpenAccessibilitySettings = {},
-            onOpenOverlaySettings = {},
-            onOpenBatterySettings = {},
-            onStartBubble = {},
-            onStopBubble = {},
-            onAutoStartEnabledChange = {},
-            onRequestMicPermission = {},
-            onWhisperDownloadClick = {},
-            onParakeetDownloadClick = {},
-            onSelectEngine = {},
-            onSelectProcessingMode = {},
-            onBubbleOpacityChange = {},
-            onBubbleSizeChange = {},
-            onBubbleShapeChange = {},
-            onBubbleTintChange = {},
-            onSignOut = {},
-            onSignInClick = {},
-            onSignInErrorDismiss = {},
-            onDeleteAccountClick = {},
-            onDeleteAccountContinue = {},
-            onDeleteAccountDismiss = {},
-            onDeleteAccountConfirm = {},
-            onAccountDeletedDismiss = {},
-            onReportClick = {},
-            onReportDismiss = {},
-            onReportReasonClick = {},
-            onReportSentDismiss = {},
-            onRunSetupAgain = {},
-        )
-    }
+    )
 }
 
 @Suppress("UnusedPrivateMember") // Invoked by the IDE preview renderer, not from code.
 @Preview(name = "Cloud not set up - Dark", showBackground = true)
 @Composable
 private fun SetupScreenCloudPreview() {
-    PreviewTheme {
-        SetupScreen(
-            uiState = MainUiState(
+    SetupScreenPreview(
+        MainUiState(
                 watcherEnabled = true,
                 watcherConnected = true,
                 overlayPermissionGranted = true,
@@ -1608,45 +1585,15 @@ private fun SetupScreenCloudPreview() {
                 selectedMode = ProcessingModeUi.CLOUD,
                 cloudStatus = CloudStatusUi.NOT_SET_UP,
             ),
-            onOpenAccessibilitySettings = {},
-            onOpenOverlaySettings = {},
-            onOpenBatterySettings = {},
-            onStartBubble = {},
-            onStopBubble = {},
-            onAutoStartEnabledChange = {},
-            onRequestMicPermission = {},
-            onWhisperDownloadClick = {},
-            onParakeetDownloadClick = {},
-            onSelectEngine = {},
-            onSelectProcessingMode = {},
-            onBubbleOpacityChange = {},
-            onBubbleSizeChange = {},
-            onBubbleShapeChange = {},
-            onBubbleTintChange = {},
-            onSignOut = {},
-            onSignInClick = {},
-            onSignInErrorDismiss = {},
-            onDeleteAccountClick = {},
-            onDeleteAccountContinue = {},
-            onDeleteAccountDismiss = {},
-            onDeleteAccountConfirm = {},
-            onAccountDeletedDismiss = {},
-            onReportClick = {},
-            onReportDismiss = {},
-            onReportReasonClick = {},
-            onReportSentDismiss = {},
-            onRunSetupAgain = {},
-        )
-    }
+    )
 }
 
 @Suppress("UnusedPrivateMember") // Invoked by the IDE preview renderer, not from code.
 @Preview(name = "Downloading - Dark", showBackground = true)
 @Composable
 private fun SetupScreenDownloadingPreview() {
-    PreviewTheme {
-        SetupScreen(
-            uiState = MainUiState(
+    SetupScreenPreview(
+        MainUiState(
                 watcherEnabled = true,
                 watcherConnected = true,
                 overlayPermissionGranted = true,
@@ -1658,45 +1605,15 @@ private fun SetupScreenDownloadingPreview() {
                 parakeetModelStatus = ModelUiStatus.Absent,
                 selectedEngine = DictationEngineUi.WHISPER,
             ),
-            onOpenAccessibilitySettings = {},
-            onOpenOverlaySettings = {},
-            onOpenBatterySettings = {},
-            onStartBubble = {},
-            onStopBubble = {},
-            onAutoStartEnabledChange = {},
-            onRequestMicPermission = {},
-            onWhisperDownloadClick = {},
-            onParakeetDownloadClick = {},
-            onSelectEngine = {},
-            onSelectProcessingMode = {},
-            onBubbleOpacityChange = {},
-            onBubbleSizeChange = {},
-            onBubbleShapeChange = {},
-            onBubbleTintChange = {},
-            onSignOut = {},
-            onSignInClick = {},
-            onSignInErrorDismiss = {},
-            onDeleteAccountClick = {},
-            onDeleteAccountContinue = {},
-            onDeleteAccountDismiss = {},
-            onDeleteAccountConfirm = {},
-            onAccountDeletedDismiss = {},
-            onReportClick = {},
-            onReportDismiss = {},
-            onReportReasonClick = {},
-            onReportSentDismiss = {},
-            onRunSetupAgain = {},
-        )
-    }
+    )
 }
 
 @Suppress("UnusedPrivateMember") // Invoked by the IDE preview renderer, not from code.
 @Preview(name = "Off - Dark", showBackground = true)
 @Composable
 private fun SetupScreenOffPreview() {
-    PreviewTheme {
-        SetupScreen(
-            uiState = MainUiState(
+    SetupScreenPreview(
+        MainUiState(
                 watcherEnabled = true,
                 watcherConnected = true,
                 overlayPermissionGranted = true,
@@ -1707,34 +1624,5 @@ private fun SetupScreenOffPreview() {
                 parakeetModelStatus = ModelUiStatus.Ready,
                 selectedEngine = DictationEngineUi.PARAKEET,
             ),
-            onOpenAccessibilitySettings = {},
-            onOpenOverlaySettings = {},
-            onOpenBatterySettings = {},
-            onStartBubble = {},
-            onStopBubble = {},
-            onAutoStartEnabledChange = {},
-            onRequestMicPermission = {},
-            onWhisperDownloadClick = {},
-            onParakeetDownloadClick = {},
-            onSelectEngine = {},
-            onSelectProcessingMode = {},
-            onBubbleOpacityChange = {},
-            onBubbleSizeChange = {},
-            onBubbleShapeChange = {},
-            onBubbleTintChange = {},
-            onSignOut = {},
-            onSignInClick = {},
-            onSignInErrorDismiss = {},
-            onDeleteAccountClick = {},
-            onDeleteAccountContinue = {},
-            onDeleteAccountDismiss = {},
-            onDeleteAccountConfirm = {},
-            onAccountDeletedDismiss = {},
-            onReportClick = {},
-            onReportDismiss = {},
-            onReportReasonClick = {},
-            onReportSentDismiss = {},
-            onRunSetupAgain = {},
-        )
-    }
+    )
 }

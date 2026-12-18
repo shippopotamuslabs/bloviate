@@ -5,6 +5,8 @@ import com.shippopotamus.bloviate.domain.model.ProcessingMode
 import com.shippopotamus.bloviate.domain.model.RecordingSessionState
 import com.shippopotamus.bloviate.testing.FakeAudioCapturePort
 import com.shippopotamus.bloviate.testing.FakeMicPermissionPort
+import com.shippopotamus.bloviate.application.port.CloudTranscriptionStatus
+import com.shippopotamus.bloviate.testing.FakeCloudTranscriptionPort
 import com.shippopotamus.bloviate.testing.FakeProcessingModePreferencePort
 import com.shippopotamus.bloviate.testing.FakeActiveModelStorePort
 import kotlinx.coroutines.async
@@ -24,6 +26,7 @@ class RecordingSessionManagerTest {
     private val fakeModelStore = FakeActiveModelStorePort()
     private val fakeMicPermission = FakeMicPermissionPort()
     private val fakeModePreference = FakeProcessingModePreferencePort()
+    private val fakeCloudTranscription = FakeCloudTranscriptionPort()
 
     @Test
     fun `state is unavailable until the model is ready and the mic is granted`() = runTest {
@@ -293,12 +296,44 @@ class RecordingSessionManagerTest {
     }
 
     @Test
-    fun `cloud mode is available with the mic granted and no model ready`() = runTest {
+    fun `cloud mode with no model is available once the cloud answers available`() = runTest {
+        fakeMicPermission.setGranted(true)
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        fakeCloudTranscription.setStatus(CloudTranscriptionStatus.AVAILABLE)
+        val session = createSession()
+        runCurrent()
+
+        assertEquals(RecordingSessionState.Idle, session.state.value)
+    }
+
+    @Test
+    fun `cloud mode with no model stays unavailable until the cloud answers available`() = runTest {
         fakeMicPermission.setGranted(true)
         fakeModePreference.setSelected(ProcessingMode.CLOUD)
         val session = createSession()
         runCurrent()
 
+        // No local path and no cloud answer yet: recording would only fail.
+        assertEquals(RecordingSessionState.Unavailable, session.state.value)
+
+        fakeCloudTranscription.setStatus(CloudTranscriptionStatus.UNCONFIGURED)
+        runCurrent()
+        assertEquals(RecordingSessionState.Unavailable, session.state.value)
+
+        fakeCloudTranscription.setStatus(CloudTranscriptionStatus.AVAILABLE)
+        runCurrent()
+        assertEquals(RecordingSessionState.Idle, session.state.value)
+    }
+
+    @Test
+    fun `cloud mode with a ready model is available whatever the cloud status`() = runTest {
+        makeAvailable()
+        fakeModePreference.setSelected(ProcessingMode.CLOUD)
+        fakeCloudTranscription.setStatus(CloudTranscriptionStatus.UNREACHABLE)
+        val session = createSession()
+        runCurrent()
+
+        // The local fallback is a working path on its own.
         assertEquals(RecordingSessionState.Idle, session.state.value)
     }
 
@@ -325,6 +360,7 @@ class RecordingSessionManagerTest {
             modelStore = fakeModelStore,
             micPermission = fakeMicPermission,
             modePreference = fakeModePreference,
+            cloudTranscription = fakeCloudTranscription,
             sessionScope = scope,
         )
 

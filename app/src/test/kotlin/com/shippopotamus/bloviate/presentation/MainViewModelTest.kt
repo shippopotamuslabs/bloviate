@@ -108,6 +108,8 @@ class MainViewModelTest {
     private val fakeReport = FakeOutputReportPort()
     private val fakeLastResult = FakeLastStyledResultPort()
     private val fakeStylePreference = FakeStylePreferencePort()
+    private val fakeModePreference = FakeProcessingModePreferencePort()
+    private val fakeCloudTranscription = FakeCloudTranscriptionPort()
     private lateinit var viewModel: MainViewModel
 
     @BeforeEach
@@ -124,8 +126,8 @@ class MainViewModelTest {
                     whisperStore = fakeModelStorePort,
                     parakeetStore = fakeParakeetModelStorePort,
                     enginePreference = fakeEnginePreferencePort,
-                    modePreference = FakeProcessingModePreferencePort(),
-                    cloudTranscription = FakeCloudTranscriptionPort(),
+                    modePreference = fakeModePreference,
+                    cloudTranscription = fakeCloudTranscription,
                     bubbleAppearance = fakeBubbleAppearancePort,
                     residentPresence = fakeResidentPresencePort,
                     authSession = auth,
@@ -140,8 +142,8 @@ class MainViewModelTest {
             ensureModel = EnsureModelUseCase(fakeModelStorePort),
             ensureParakeetModel = EnsureParakeetModelUseCase(fakeParakeetModelStorePort),
             selectEngine = SelectEngineUseCase(fakeEnginePreferencePort),
-            selectProcessingMode = SelectProcessingModeUseCase(FakeProcessingModePreferencePort()),
-            refreshCloudTranscriptionStatus = RefreshCloudTranscriptionStatusUseCase(FakeCloudTranscriptionPort()),
+            selectProcessingMode = SelectProcessingModeUseCase(fakeModePreference),
+            refreshCloudTranscriptionStatus = RefreshCloudTranscriptionStatusUseCase(fakeCloudTranscription),
             saveBubbleAppearance = SaveBubbleAppearanceUseCase(fakeBubbleAppearancePort),
             isBatteryOptimizationExempt = IsBatteryOptimizationExemptUseCase(fakeBatteryExemptionPort),
             setAutoStartEnabled = SetAutoStartEnabledUseCase(fakeResidentPresencePort),
