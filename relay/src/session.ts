@@ -76,8 +76,13 @@ export function handleClientSocket(
 
   const heartbeat = setInterval(() => {
     if (!alive) {
-      cleanup();
-      socket.terminate();
+      // A dead peer is a terminal transition like any other: through
+      // the shared path (provider aborted, session closed), with a
+      // hard socket terminate because the peer is not answering.
+      terminate(() => {
+        meta?.abort();
+        socket.terminate();
+      });
       return;
     }
     alive = false;

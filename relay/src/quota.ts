@@ -57,10 +57,13 @@ function numericField(data: Record<string, unknown> | undefined, field: string):
 
 /**
  * Atomically reserve one transcription slot. Throws QuotaExceededError
- * without writing when either cap would be exceeded.
+ * without writing when either cap would be exceeded. Generic over the
+ * caller's real document-reference type (the admin SDK's
+ * DocumentReference in production, the fake's in tests), so the wiring
+ * boundary is type-checked end to end.
  */
-export async function reserveTranscriptionSlot(
-  db: QuotaFirestore,
+export async function reserveTranscriptionSlot<Ref extends QuotaDocRef>(
+  db: QuotaFirestore<Ref>,
   uid: string,
   nowEpochMillis: number,
 ): Promise<void> {

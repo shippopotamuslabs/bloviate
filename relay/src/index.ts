@@ -22,7 +22,7 @@ import { WebSocketServer } from "ws";
 import { getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getAppCheck } from "firebase-admin/app-check";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, type DocumentReference } from "firebase-admin/firestore";
 import { bearerToken, createFirebaseAuthVerifier } from "./auth";
 import { createMetaSession } from "./metaClient";
 import { reserveTranscriptionSlot, type QuotaFirestore } from "./quota";
@@ -42,7 +42,7 @@ function main() {
   }
   const app = getApp();
   const verifyAuth = createFirebaseAuthVerifier(getAuth(app), getAppCheck(app));
-  const firestore = getFirestore(app) as unknown as QuotaFirestore;
+  const firestore: QuotaFirestore<DocumentReference> = getFirestore(app);
 
   const server = createServer((req, res) => {
     if (req.method === "GET" && (req.url === "/" || req.url === "/healthz")) {
