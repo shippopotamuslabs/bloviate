@@ -11,15 +11,15 @@ import {
 function fakeFirestore(seed: Record<string, Record<string, number>> = {}) {
   const docs = new Map(Object.entries(seed));
   const db: QuotaFirestore = {
-    doc: (path: string) => path,
+    doc: (path: string) => ({ path }),
     runTransaction: async (fn) => {
       const staged = new Map<string, Record<string, number>>();
       const tx = {
-        get: async (ref: unknown) => ({
-          data: () => docs.get(ref as string) ?? staged.get(ref as string),
+        get: async (ref: { path: string }) => ({
+          data: () => docs.get(ref.path) ?? staged.get(ref.path),
         }),
-        set: (ref: unknown, data: Record<string, number>) => {
-          staged.set(ref as string, data);
+        set: (ref: { path: string }, data: Record<string, number>) => {
+          staged.set(ref.path, data);
         },
       };
       const result = await fn(tx);

@@ -29,14 +29,19 @@ export interface QuotaDocSnapshot {
   data: () => Record<string, unknown> | undefined;
 }
 
-export interface QuotaTransaction {
-  get: (ref: unknown) => Promise<QuotaDocSnapshot>;
-  set: (ref: unknown, data: Record<string, number>) => void;
+/** A document reference, opaque beyond identity: created by doc(), consumed by the transaction. */
+export interface QuotaDocRef {
+  readonly path: string;
 }
 
-export interface QuotaFirestore {
-  doc: (path: string) => unknown;
-  runTransaction: <T>(fn: (tx: QuotaTransaction) => Promise<T>) => Promise<T>;
+export interface QuotaTransaction<Ref extends QuotaDocRef = QuotaDocRef> {
+  get: (ref: Ref) => Promise<QuotaDocSnapshot>;
+  set: (ref: Ref, data: Record<string, number>) => void;
+}
+
+export interface QuotaFirestore<Ref extends QuotaDocRef = QuotaDocRef> {
+  doc: (path: string) => Ref;
+  runTransaction: <T>(fn: (tx: QuotaTransaction<Ref>) => Promise<T>) => Promise<T>;
 }
 
 /** UTC `yyyy-MM-dd` + `yyyy-MM` keys for an epoch-millis timestamp. */

@@ -14,7 +14,10 @@
  *   flushes pending results and closes 1000.
  * - Final-text strategy: prefer a `speechComplete` event's transcript
  *   (the completed, post-processed turn), then a `transcript` event with
- *   `final: true`, then the last cumulative partial at close.
+ *   `final: true`. Partials are display-only and are NEVER promoted to
+ *   the final: a stream that ends without a completed transcript fails,
+ *   and the client falls back with its full local capture
+ *   (TRANSCRIPTION_RULES §6).
  *
  * Events with unknown `type` values are ignored, per the API contract.
  * Nothing about transcripts or keys is logged here.
@@ -26,6 +29,8 @@ export const META_MODEL = "muse-voice-transcribe-1.0";
 
 /** How long to wait for the server's close after `endStream`. */
 const FINISH_WATCHDOG_MS = 15_000;
+/** How long to wait for the handshake ack before failing the session. */
+const ACK_TIMEOUT_MS = 10_000;
 /** Cap on audio buffered while waiting for the handshake ack (~10s). */
 const MAX_PRE_ACK_BYTES = 320_000;
 
@@ -64,51 +69,81 @@ export function metaCloseReason(code: number): string {
   }
 }
 
+export type MetaSessionOptions = {
+  /** Test seam: the production default is ACK_TIMEOUT_MS. */
+  ackTimeoutMs?: number;
+};
+
 export const createMetaSessionAt =
-  (url: string): MetaSessionFactory =>
+  (url: string, options: MetaSessionOptions = {}): MetaSessionFactory =>
   (args, events) => {
     const socket = new WebSocket(url);
     let acked = false;
     let settled = false;
     let finishing = false;
+    let endStreamDeferred = false;
     let lastPartial = "";
     let finalCandidate: string | null = null;
     let preAckAudio: Buffer[] = [];
     let preAckBytes = 0;
     let watchdog: NodeJS.Timeout | null = null;
 
-    const clearWatchdog = () => {
+    const clearTimers = () => {
       if (watchdog) {
         clearTimeout(watchdog);
         watchdog = null;
+      }
+      clearTimeout(ackTimer);
+    };
+
+    const closeSocket = () => {
+      try {
+        socket.close();
+      } catch {
+        // Already closing.
       }
     };
 
     const settleFinal = (text: string) => {
       if (settled) return;
       settled = true;
-      clearWatchdog();
+      clearTimers();
       events.onFinal(text);
+      // The provider socket's work is done; close it here instead of
+      // lingering until the provider's own close arrives.
+      closeSocket();
     };
 
     const settleError = (reason: string) => {
       if (settled) return;
       settled = true;
-      clearWatchdog();
+      clearTimers();
       events.onError(reason);
+      closeSocket();
     };
 
-    /** Resolve once the stream ends, from the best final candidate. */
+    /**
+     * The provider accepted the socket but never acknowledged the
+     * session: without the ack no audio may flow, so the session is
+     * unusable — fail it rather than hang until the relay's own cap.
+     */
+    const ackTimer = setTimeout(() => {
+      settleError("provider-unavailable");
+    }, options.ackTimeoutMs ?? ACK_TIMEOUT_MS);
+
+    /** Resolve once the stream ends, from the completed candidate only. */
     const resolveAtClose = (closeCode: number) => {
       if (settled) return;
-      const best = finalCandidate ?? (lastPartial.trim().length > 0 ? lastPartial : null);
-      if (best !== null && best.trim().length > 0) {
-        settleFinal(best);
+      if (finalCandidate !== null && finalCandidate.trim().length > 0) {
+        settleFinal(finalCandidate);
       } else if (finishing || closeCode === 1000) {
-        // The turn ended cleanly but produced no words (silence-only
-        // dictation): the client falls back down its chain, where the
-        // standard empty-dictation handling applies.
-        settleError("empty-transcript");
+        // The turn ended without a completed transcript. Speech that
+        // never completed is a provider failure; silence is the empty
+        // outcome. Either way the client falls back — a partial is
+        // never promoted into the inserted text.
+        settleError(
+          lastPartial.trim().length > 0 ? "provider-unavailable" : "empty-transcript",
+        );
       } else {
         settleError(metaCloseReason(closeCode));
       }
@@ -142,11 +177,20 @@ export const createMetaSessionAt =
         // The handshake ack: the only frame without a `type`.
         if (!acked && typeof frame.sessionId === "string") {
           acked = true;
+          if (ackTimer) {
+            clearTimeout(ackTimer);
+          }
           const buffered = preAckAudio;
           preAckAudio = [];
           preAckBytes = 0;
           for (const chunk of buffered) {
             socket.send(chunk);
+          }
+          if (endStreamDeferred) {
+            // finish() arrived before the ack; the end of input goes
+            // out only now, behind the audio it terminates.
+            endStreamDeferred = false;
+            socket.send(JSON.stringify({ type: "endStream" }));
           }
           events.onReady(frame.sessionId);
         }
@@ -182,11 +226,6 @@ export const createMetaSessionAt =
           // The provider sends this just before closing; the error frame
           // is authoritative over the close code that follows.
           settleError("provider-unavailable");
-          try {
-            socket.close();
-          } catch {
-            // Already closing.
-          }
           break;
         }
         default:
@@ -211,7 +250,6 @@ export const createMetaSessionAt =
           preAckBytes += pcm.length;
           if (preAckBytes > MAX_PRE_ACK_BYTES) {
             settleError("provider-unavailable");
-            socket.close();
             return;
           }
           preAckAudio.push(pcm);
@@ -224,18 +262,16 @@ export const createMetaSessionAt =
       finish: () => {
         if (settled || finishing) return;
         finishing = true;
-        if (socket.readyState === WebSocket.OPEN) {
+        if (!acked) {
+          endStreamDeferred = true;
+        } else if (socket.readyState === WebSocket.OPEN) {
           socket.send(JSON.stringify({ type: "endStream" }));
         }
         watchdog = setTimeout(() => {
           // The provider is expected to close after flushing; if it does
           // not, resolve from whatever candidate exists and move on.
           resolveAtClose(1000);
-          try {
-            socket.close();
-          } catch {
-            // Already closing.
-          }
+          closeSocket();
         }, FINISH_WATCHDOG_MS);
       },
       abort: () => {
@@ -243,12 +279,8 @@ export const createMetaSessionAt =
         // Suppress settlement: the session owner is gone and no final
         // may be produced for a cancelled dictation.
         settled = true;
-        clearWatchdog();
-        try {
-          socket.close();
-        } catch {
-          // Already closing.
-        }
+        clearTimers();
+        closeSocket();
       },
     };
   };

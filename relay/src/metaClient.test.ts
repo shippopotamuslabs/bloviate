@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { WebSocketServer, type WebSocket } from "ws";
 import { createMetaSessionAt, type MetaSessionEvents } from "./metaClient";
+import { until } from "./testUntil";
 
 /**
  * A scripted fake Meta realtime server: captures the handshake and
@@ -50,17 +51,6 @@ function collectEvents() {
     onError: (reason) => events.push(`error:${reason}`),
   };
   return { events, sink };
-}
-
-/** Poll a condition instead of sleeping a fixed span (CI load varies). */
-async function until(predicate: () => boolean, description: string): Promise<void> {
-  const deadline = Date.now() + 5_000;
-  while (!predicate()) {
-    if (Date.now() > deadline) {
-      throw new Error(`timed out waiting for: ${description}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
 }
 
 test("handshake shape, pre-ack buffering, speechComplete final", async () => {
@@ -146,7 +136,7 @@ test("clean close with no words is the empty-transcript outcome", async () => {
   }
 });
 
-test("last cumulative partial is the final when nothing stronger arrives", async () => {
+test("a partial is never promoted to the final when no completed transcript arrives", async () => {
   const { state, close, url } = await fakeMetaServer();
   const { events, sink } = collectEvents();
   try {
@@ -161,8 +151,49 @@ test("last cumulative partial is the final when nothing stronger arrives", async
     session.finish();
     await until(() => state.gotEndStream, "endStream");
     state.socket?.close(1000);
-    await until(() => events.length === 3, "final event");
-    assert.deepEqual(events, ["ready:sess-4", "partial:partial words", "final:partial words"]);
+    await until(() => events.length === 3, "error event");
+    // Partials are display-only (§6): speech that never completed is a
+    // provider failure and the client falls back — the partial text is
+    // not delivered as the transcript.
+    assert.deepEqual(events, ["ready:sess-4", "partial:partial words", "error:provider-unavailable"]);
+  } finally {
+    close();
+  }
+});
+
+test("a provider that never acks fails the session at the ack timeout", async () => {
+  const { state, close, url } = await fakeMetaServer();
+  const { events, sink } = collectEvents();
+  try {
+    createMetaSessionAt(url, { ackTimeoutMs: 100 })({ apiKey: "k", keywords: [] }, sink);
+    await until(() => state.socket !== null, "connection");
+    await until(() => events.length === 1, "error event");
+    assert.deepEqual(events, ["error:provider-unavailable"]);
+  } finally {
+    close();
+  }
+});
+
+test("settling a final closes the provider socket", async () => {
+  const { state, close, url } = await fakeMetaServer();
+  const { events, sink } = collectEvents();
+  let serverSawClose = false;
+  try {
+    const session = createMetaSessionAt(url)({ apiKey: "k", keywords: [] }, sink);
+    await until(() => state.socket !== null, "connection");
+    state.socket?.on("close", () => {
+      serverSawClose = true;
+    });
+    state.socket?.send(JSON.stringify({ sessionId: "sess-5" }));
+    await until(() => events.length === 1, "ready event");
+    session.finish();
+    await until(() => state.gotEndStream, "endStream");
+    state.socket?.send(
+      JSON.stringify({ type: "speechComplete", transcript: "done", audioProcessedMs: 5, turnId: "t" }),
+    );
+    await until(() => events.length === 2, "final event");
+    await until(() => serverSawClose, "provider socket close");
+    assert.deepEqual(events, ["ready:sess-5", "final:done"]);
   } finally {
     close();
   }

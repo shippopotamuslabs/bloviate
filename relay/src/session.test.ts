@@ -5,6 +5,7 @@ import { AuthError } from "./auth";
 import { QuotaExceededError } from "./quota";
 import type { MetaSession, MetaSessionEvents } from "./metaClient";
 import { handleClientSocket, type SessionDeps } from "./session";
+import { until } from "./testUntil";
 
 class FakeMeta implements MetaSession {
   audio: Buffer[] = [];
@@ -78,17 +79,6 @@ function connectClient(url: string) {
   });
   const opened = new Promise<void>((resolve) => socket.on("open", resolve));
   return { socket, frames, closed, opened, closeCode: () => closeCode };
-}
-
-/** Poll a condition instead of sleeping a fixed span (CI load varies). */
-async function until(predicate: () => boolean, description: string): Promise<void> {
-  const deadline = Date.now() + 5_000;
-  while (!predicate()) {
-    if (Date.now() > deadline) {
-      throw new Error(`timed out waiting for: ${description}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
 }
 
 test("happy path: ready, partials, final, clean close", async () => {
@@ -199,20 +189,49 @@ test("cancel aborts the provider session and produces no final", async () => {
   }
 });
 
-test("audio sent before ready is buffered and flushed in order", async () => {
+test("audio sent before the provider exists flushes into it at creation", async () => {
   const { close, metas, url } = await startRelay({});
   const client = connectClient(url);
   try {
     await client.opened;
     client.socket.send(JSON.stringify({ type: "start", keywords: [] }));
     client.socket.send(Buffer.from([1]));
-    await until(() => metas.length === 1, "provider session");
-    assert.equal(metas[0].audio.length, 0); // held until ready
-    metas[0].ready();
-    await until(() => metas[0].audio.length === 1, "buffered audio flushed");
+    // The chunk predates the provider session (auth/quota run first);
+    // it is handed over the moment the session is created — the meta
+    // client's pre-ack buffer is the only queue from there.
+    await until(() => metas.length === 1 && metas[0].audio.length === 1, "audio handed over");
     assert.deepEqual(metas[0].audio[0], Buffer.from([1]));
+    metas[0].ready();
+    await until(() => client.frames.length === 1, "ready frame");
+    client.socket.send(Buffer.from([2]));
+    await until(() => metas[0].audio.length === 2, "live audio flows straight through");
     client.socket.send(JSON.stringify({ type: "cancel" }));
     await client.closed;
+  } finally {
+    client.socket.terminate();
+    close();
+  }
+});
+
+test("a duplicate finish frame does not abort the turn", async () => {
+  const { close, metas, url } = await startRelay({});
+  const client = connectClient(url);
+  try {
+    await client.opened;
+    client.socket.send(JSON.stringify({ type: "start", keywords: [] }));
+    await until(() => metas.length === 1, "provider session");
+    metas[0].ready();
+    await until(() => client.frames.length === 1, "ready frame");
+    client.socket.send(JSON.stringify({ type: "finish" }));
+    client.socket.send(JSON.stringify({ type: "finish" }));
+    await until(() => metas[0].finished, "provider finish");
+    metas[0].final("hello world");
+    await client.closed;
+    assert.equal(client.closeCode(), 1000);
+    assert.deepEqual(client.frames, [
+      { type: "ready", sessionId: "sess-1" },
+      { type: "final", text: "hello world" },
+    ]);
   } finally {
     client.socket.terminate();
     close();

@@ -54,7 +54,11 @@ function main() {
     res.end("not found");
   });
 
-  const wss = new WebSocketServer({ noServer: true });
+  // maxPayload bounds every frame before any handler sees it: control
+  // frames are tiny and mic chunks are a few KB, so 1 MB is generous —
+  // and an unbounded frame would be a memory-exhaustion vector on an
+  // internet-facing socket. ws closes oversized frames with 1009.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
   server.on("upgrade", (req: IncomingMessage, socket, head) => {
     const path = (req.url ?? "").split("?")[0];
     if (path !== "/v1/asr/realtime") {

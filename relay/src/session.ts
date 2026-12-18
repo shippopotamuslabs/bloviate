@@ -27,7 +27,7 @@ const START_FRAME_TIMEOUT_MS = 10_000;
  * final rather than strand the audio.
  */
 const MAX_SESSION_MS = 11 * 60_000;
-/** Audio buffered before the provider is ready (~5s of 16 kHz PCM16). */
+/** Audio buffered before the provider session exists (~5s of 16 kHz PCM16). */
 const MAX_PENDING_AUDIO_BYTES = 160_000;
 const HEARTBEAT_INTERVAL_MS = 30_000;
 
@@ -109,44 +109,45 @@ export function handleClientSocket(
     }
   }
 
-  function fail(reason: string, closeCode: number) {
-    if (phase === "closed") return;
-    phase = "closed";
-    cleanup();
-    deps.log("session.error", { reason, durationMs: now() - startedAt });
-    send({ type: "error", reason });
-    meta?.abort();
+  function closeSocket(code: number) {
     try {
-      socket.close(closeCode);
+      socket.close(code);
     } catch {
       // Already closing.
     }
+  }
+
+  /** The one terminal path: guard, mark closed, clean up, then effect. */
+  function terminate(effect: () => void) {
+    if (phase === "closed") return;
+    phase = "closed";
+    cleanup();
+    effect();
+  }
+
+  function fail(reason: string, closeCode: number) {
+    terminate(() => {
+      deps.log("session.error", { reason, durationMs: now() - startedAt });
+      send({ type: "error", reason });
+      meta?.abort();
+      closeSocket(closeCode);
+    });
   }
 
   function complete(finalText: string) {
-    if (phase === "closed") return;
-    phase = "closed";
-    cleanup();
-    deps.log("session.final", { durationMs: now() - startedAt, audioBytes });
-    send({ type: "final", text: finalText });
-    try {
-      socket.close(CloseCode.NORMAL);
-    } catch {
-      // Already closing.
-    }
+    terminate(() => {
+      deps.log("session.final", { durationMs: now() - startedAt, audioBytes });
+      send({ type: "final", text: finalText });
+      closeSocket(CloseCode.NORMAL);
+    });
   }
 
   function discard() {
-    if (phase === "closed") return;
-    phase = "closed";
-    cleanup();
-    deps.log("session.cancelled", { durationMs: now() - startedAt });
-    meta?.abort();
-    try {
-      socket.close(CloseCode.NORMAL);
-    } catch {
-      // Already closing.
-    }
+    terminate(() => {
+      deps.log("session.cancelled", { durationMs: now() - startedAt });
+      meta?.abort();
+      closeSocket(CloseCode.NORMAL);
+    });
   }
 
   async function onStart(keywords: string[]) {
@@ -188,12 +189,6 @@ export function handleClientSocket(
           if (phase === "closed") return;
           phase = "streaming";
           send({ type: "ready", sessionId });
-          const buffered = pendingAudio;
-          pendingAudio = [];
-          pendingBytes = 0;
-          for (const chunk of buffered) {
-            meta?.sendAudio(chunk);
-          }
           if (finishRequested) {
             phase = "finishing";
             meta?.finish();
@@ -208,9 +203,15 @@ export function handleClientSocket(
         onError: (reason) => fail(reason, CloseCode.INTERNAL),
       },
     );
-    // Audio buffered so far stays queued until onReady: the meta client
-    // accepts audio immediately (it buffers pre-ack itself), but keeping
-    // one queue here preserves a single, ordered hand-off point.
+    // Audio that arrived before the provider session existed flushes
+    // into it now; from here the meta client's own pre-ack buffer is
+    // the only queue, and chunks flow straight through.
+    const buffered = pendingAudio;
+    pendingAudio = [];
+    pendingBytes = 0;
+    for (const chunk of buffered) {
+      meta.sendAudio(chunk);
+    }
   }
 
   socket.on("message", (data: WebSocket.RawData, isBinary: boolean) => {
@@ -218,7 +219,7 @@ export function handleClientSocket(
     if (isBinary) {
       const chunk = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
       audioBytes += chunk.length;
-      if (phase === "streaming" && meta) {
+      if (meta) {
         meta.sendAudio(chunk);
       } else if (phase === "awaiting-start" || phase === "starting") {
         pendingBytes += chunk.length;
@@ -251,6 +252,9 @@ export function handleClientSocket(
         } else if (phase === "starting") {
           // Finish raced the provider handshake; onReady honors it.
           finishRequested = true;
+        } else if (phase === "finishing") {
+          // A duplicate finish (a client retry) changes nothing: the
+          // turn is already ending.
         } else {
           fail("protocol", CloseCode.BAD_REQUEST);
         }
