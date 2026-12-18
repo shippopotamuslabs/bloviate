@@ -186,13 +186,16 @@ export function createCloudTranscriptionStatusHandler(
  * as the `audio` part. PUSH_TO_TALK only — the client delimits the turn,
  * so the endpoint returns one transcript for the whole utterance.
  */
-async function fetchMetaTranscription(
+export async function fetchMetaTranscription(
   apiKey: string,
   wav: Buffer,
   keywords: string[],
 ): Promise<string> {
   const requestPayload: Record<string, unknown> = {
     model: META_MODEL,
+    // Meta's Transcribe Request schema requires audioEncoding with no
+    // default: omitting it is a 400 (verified live 2026-12-17, BLO-235).
+    audioEncoding: "WAV",
     mode: "PUSH_TO_TALK",
     languageBias: ["English"],
   };

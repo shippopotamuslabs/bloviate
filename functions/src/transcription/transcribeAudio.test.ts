@@ -4,6 +4,7 @@ import { HttpsError } from "firebase-functions/v2/https";
 import {
   createCloudTranscriptionStatusHandler,
   createTranscribeAudioHandler,
+  fetchMetaTranscription,
   parseTranscribeAudioRequest,
   MAX_AUDIO_BASE64_CHARS,
 } from "./transcribeAudio";
@@ -178,4 +179,40 @@ test("status handler reports configuration from key presence only", async () => 
       }),
     (err: unknown) => err instanceof HttpsError && err.code === "unauthenticated",
   );
+});
+
+test("provider request carries the schema-required audioEncoding", async () => {
+  // Regression (BLO-235): Meta's Transcribe Request schema requires
+  // audioEncoding with no default; the BLO-234 payload omitted it and
+  // every live call was a 400. Verified against the real endpoint.
+  const originalFetch = globalThis.fetch;
+  let capturedBody: FormData | undefined;
+  let capturedUrl: string | undefined;
+  globalThis.fetch = (async (url: unknown, init?: { body?: unknown }) => {
+    capturedUrl = String(url);
+    capturedBody = init?.body as FormData;
+    return new Response(JSON.stringify({ transcript: "provider text" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  try {
+    const transcript = await fetchMetaTranscription(
+      "test-key",
+      Buffer.from(wavBase64(), "base64"),
+      ["Bloviate"],
+    );
+    assert.equal(transcript, "provider text");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.match(capturedUrl ?? "", /api\.meta\.ai\/v1\/asr\/transcribe/);
+  const requestPart = capturedBody?.get("request");
+  assert.ok(requestPart instanceof Blob);
+  const requestJson = JSON.parse(await requestPart.text()) as Record<string, unknown>;
+  assert.equal(requestJson.audioEncoding, "WAV");
+  assert.equal(requestJson.model, "muse-voice-transcribe-1.0");
+  assert.equal(requestJson.mode, "PUSH_TO_TALK");
+  assert.deepEqual(requestJson.keywords, ["Bloviate"]);
+  assert.ok(capturedBody?.get("audio") instanceof Blob);
 });
