@@ -5,8 +5,11 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import com.shippopotamus.bloviate.domain.model.FieldLocationStage
 import com.shippopotamus.bloviate.domain.model.InsertionResult
+import com.shippopotamus.bloviate.domain.model.WindowNodeCensus
 import com.shippopotamus.bloviate.testing.FakeFocusedFieldOperator
+import com.shippopotamus.bloviate.testing.FakeInsertionTelemetryPort
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -39,6 +42,7 @@ class WatcherTextInsertionTest {
     private lateinit var clipboard: ClipboardManager
     private lateinit var bridge: FieldWatcherBridge
     private lateinit var operator: FakeFocusedFieldOperator
+    private lateinit var telemetry: FakeInsertionTelemetryPort
     private lateinit var insertion: WatcherTextInsertion
 
     @BeforeEach
@@ -48,9 +52,11 @@ class WatcherTextInsertionTest {
         bridge = FieldWatcherBridge()
         operator = FakeFocusedFieldOperator(clipboard)
         bridge.register(operator)
+        telemetry = FakeInsertionTelemetryPort()
         insertion = WatcherTextInsertion(
             bridge = bridge,
             context = context,
+            insertionTelemetry = telemetry,
             mainDispatcher = UnconfinedTestDispatcher(),
             restoreDelayMs = 0L,
         )
@@ -323,6 +329,74 @@ class WatcherTextInsertionTest {
             result,
         )
         assertSame(uriClip, clipboard.primaryClip)
+    }
+
+    @Test
+    fun `telemetry records a delivered splice with its find-focus stage`() = runBlocking {
+        insertion.insert("dictated text")
+
+        assertEquals(1, telemetry.events.size)
+        val event = telemetry.events.single()
+        assertEquals(
+            InsertionResult.Inserted(InsertionResult.Inserted.Method.SET_TEXT_SPLICE),
+            event.result,
+        )
+        assertEquals(FieldLocationStage.FIND_FOCUS, event.locatedBy)
+        assertEquals("com.example.host", event.hostPackageName)
+    }
+
+    @Test
+    fun `telemetry records a traversal-located delivery with the traversal stage`() = runBlocking {
+        operator.locatedBy = FieldLocationStage.TRAVERSAL
+
+        insertion.insert("dictated text")
+
+        val event = telemetry.events.single()
+        assertEquals(FieldLocationStage.TRAVERSAL, event.locatedBy)
+    }
+
+    @Test
+    fun `telemetry records a no-editable-field refusal with the traversal census`() = runBlocking {
+        operator.spliceOutcome = FocusedFieldOutcome.NO_EDITABLE_FIELD
+        operator.locatedBy = FieldLocationStage.NONE
+        val census = WindowNodeCensus(
+            entries = listOf(
+                WindowNodeCensus.Entry(
+                    className = "android.webkit.WebView",
+                    isEditable = false,
+                    isFocused = false,
+                    isPassword = false,
+                ),
+            ),
+            totalNodeCount = 1,
+            walkCapped = false,
+        )
+        operator.census = census
+
+        insertion.insert("dictated text")
+
+        val event = telemetry.events.single()
+        assertEquals(
+            InsertionResult.Refused(InsertionResult.Refused.Reason.NO_EDITABLE_FIELD),
+            event.result,
+        )
+        assertEquals(FieldLocationStage.NONE, event.locatedBy)
+        assertEquals(census, event.census)
+    }
+
+    @Test
+    fun `telemetry records watcher unavailable with no location stage`() = runBlocking {
+        bridge.unregister(operator)
+
+        insertion.insert("dictated text")
+
+        val event = telemetry.events.single()
+        assertEquals(
+            InsertionResult.Refused(InsertionResult.Refused.Reason.WATCHER_UNAVAILABLE),
+            event.result,
+        )
+        assertEquals(FieldLocationStage.NONE, event.locatedBy)
+        assertEquals(null, event.hostPackageName)
     }
 
     private fun setClipboardText(text: String) {

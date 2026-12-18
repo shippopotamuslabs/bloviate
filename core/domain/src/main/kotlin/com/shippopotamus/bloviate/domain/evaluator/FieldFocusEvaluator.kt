@@ -18,10 +18,8 @@ object FieldFocusEvaluator {
     fun evaluate(snapshot: FocusedNodeSnapshot?): FieldFocusState = when {
         snapshot == null -> FieldFocusState.NoEditableFocus
         snapshot.isPassword -> FieldFocusState.PasswordFocus(snapshot.packageName)
-        snapshot.isEditable || snapshot.className?.contains(EDIT_TEXT_MARKER) == true ->
+        EditableNodeRule.isEditable(snapshot.isEditable, snapshot.className) ->
             FieldFocusState.EditableFocus(snapshot.packageName)
         else -> FieldFocusState.NoEditableFocus
     }
-
-    private const val EDIT_TEXT_MARKER = "EditText"
 }

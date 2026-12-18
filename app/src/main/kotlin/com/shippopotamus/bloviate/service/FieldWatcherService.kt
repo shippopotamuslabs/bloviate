@@ -10,11 +10,13 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.shippopotamus.bloviate.domain.evaluator.EditableNodeRule
 import com.shippopotamus.bloviate.domain.evaluator.FieldFocusEvaluator
 import com.shippopotamus.bloviate.domain.evaluator.KeyboardWatchdogPolicy
 import com.shippopotamus.bloviate.domain.evaluator.NotificationShadeFreezePolicy
 import com.shippopotamus.bloviate.domain.evaluator.TextSplicer
 import com.shippopotamus.bloviate.domain.model.FieldFocusState
+import com.shippopotamus.bloviate.domain.model.FieldLocationStage
 import com.shippopotamus.bloviate.domain.model.FocusedNodeSnapshot
 import com.shippopotamus.bloviate.domain.model.WatcherWindowSnapshot
 import com.shippopotamus.bloviate.domain.model.WatchdogExpired
@@ -91,6 +93,15 @@ import javax.inject.Inject
  * is never baked into the field, and is likewise never logged or stored.
  * Every [AccessibilityNodeInfo] obtained
  * here is recycled before the call returns; no node state survives.
+ *
+ * Insertion locates its field in two stages (BLO-239): `findFocus`
+ * first, then — only when that yields nothing insertable — a
+ * traversal of the active window's tree for the node reporting itself
+ * focused and editable (TraversalFieldLocator), because some hosts
+ * (the Muse app) focus a real field `findFocus` never surfaces. The
+ * traversal snapshot carries structural flags only, and the located
+ * node passes the same password-first validation as a `findFocus`
+ * hit before any text is read.
  */
 @AndroidEntryPoint
 class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
@@ -118,6 +129,11 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
 
     private var lastPublishedState: FieldFocusState = FieldFocusState.NoEditableFocus
     private var lastKeyboardVisible: Boolean = false
+
+    // The traversal stage of insertion field location (BLO-239):
+    // snapshot, locate, re-walk, and verify live in the component;
+    // this service keeps the findFocus stage and the node blocks.
+    private val traversalFieldAccess = TraversalFieldAccess()
 
     // Notification-shade freeze state (ENC-132): while true, both
     // signals are held at their last published values and nothing new
@@ -177,8 +193,8 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
         super.onDestroy()
     }
 
-    override fun pasteIntoFocusedField(): FocusedFieldOutcome =
-        withFocusedNode { node ->
+    override fun pasteIntoFocusedField(): FieldOperationResult =
+        runOnLocatedField { node ->
             when {
                 node.isPassword -> FocusedFieldOutcome.PASSWORD_FIELD
                 !node.isEditableNode() -> FocusedFieldOutcome.NO_EDITABLE_FIELD
@@ -187,8 +203,8 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
             }
         }
 
-    override fun spliceIntoFocusedField(insertion: String): FocusedFieldOutcome =
-        withFocusedNode { node ->
+    override fun spliceIntoFocusedField(insertion: String): FieldOperationResult =
+        runOnLocatedField { node ->
             when {
                 node.isPassword -> FocusedFieldOutcome.PASSWORD_FIELD
                 !node.isEditableNode() -> FocusedFieldOutcome.NO_EDITABLE_FIELD
@@ -230,28 +246,54 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
         }
 
     /**
-     * Runs [block] against the node holding input focus **right now**,
-     * found fresh for this call, and recycles every node obtained. A
-     * missing root or focus is [FocusedFieldOutcome.NO_EDITABLE_FIELD].
+     * Runs [block] against the node holding the insertion field **right
+     * now**, located fresh for this call, and recycles every node
+     * obtained. Location is two-stage (BLO-239): `findFocus` first —
+     * a hit there (editable or password) is final and traversal is
+     * never consulted — then, when `findFocus` yields nothing
+     * insertable, a traversal of the window tree for the node
+     * reporting itself focused and editable. [block] re-validates the
+     * live node on either path (password first, before any text read),
+     * so a node that changed between snapshot and action is still
+     * gated exactly as on the `findFocus` path.
      */
-    private fun withFocusedNode(block: (AccessibilityNodeInfo) -> FocusedFieldOutcome): FocusedFieldOutcome {
-        val root = rootInActiveWindow ?: return FocusedFieldOutcome.NO_EDITABLE_FIELD
+    private fun runOnLocatedField(
+        block: (AccessibilityNodeInfo) -> FocusedFieldOutcome,
+    ): FieldOperationResult {
+        val root = rootInActiveWindow ?: return FieldOperationResult(
+            outcome = FocusedFieldOutcome.NO_EDITABLE_FIELD,
+            locatedBy = FieldLocationStage.NONE,
+        )
         try {
+            val hostPackageName = root.packageName?.toString()
             val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                ?: return FocusedFieldOutcome.NO_EDITABLE_FIELD
-            try {
-                return block(focused)
-            } finally {
-                focused.recycle()
+            if (focused != null) {
+                try {
+                    when {
+                        focused.isPassword -> return FieldOperationResult(
+                            outcome = FocusedFieldOutcome.PASSWORD_FIELD,
+                            locatedBy = FieldLocationStage.FIND_FOCUS,
+                            hostPackageName = hostPackageName,
+                        )
+                        focused.isEditableNode() -> return FieldOperationResult(
+                            outcome = block(focused),
+                            locatedBy = FieldLocationStage.FIND_FOCUS,
+                            hostPackageName = hostPackageName,
+                        )
+                    }
+                } finally {
+                    focused.recycle()
+                }
             }
+            return traversalFieldAccess.runOnTraversalField(root, hostPackageName, block)
         } finally {
             root.recycle()
         }
     }
 
-    /** The §5.1 editable rule: framework flag, or an `EditText` class name (WebView/legacy inputs lie). */
+    /** The §5.1 editable rule, owned by [EditableNodeRule] in the domain layer. */
     private fun AccessibilityNodeInfo.isEditableNode(): Boolean =
-        isEditable || className?.toString()?.contains(EDIT_TEXT_MARKER) == true
+        EditableNodeRule.isEditable(isEditable, className?.toString())
 
     private fun publish(state: FieldFocusState) {
         fieldFocusPort.publish(state)
@@ -469,7 +511,6 @@ class FieldWatcherService : AccessibilityService(), FocusedFieldOperator {
 
     private companion object {
         const val TAG = "FieldWatcher"
-        const val EDIT_TEXT_MARKER = "EditText"
 
         val RELEVANT_EVENT_TYPES: Set<Int> = setOf(
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
