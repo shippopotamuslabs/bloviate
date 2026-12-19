@@ -108,6 +108,14 @@
 > historical record of the embedding era (the embeddings themselves
 > were removed by GLO-13) and stand as written.
 
+> **Amendment (2026-12-18, GLO-67, under the user's explicit
+> direction — his Contract Waiver for this edit):** the gospels
+> submodule pin moves to v2.1 (`9bd799a9`). The only content change
+> is the Wumbo Speak voice contract trim in `design/voice.md`:
+> generic mechanics anchor to the Microsoft Writing Style Guide and
+> ASD-STE100, and the LLM-tell hard bans stay explicit. No design
+> rule changed.
+
 UI contract for Bloviate's two surfaces: the in-app screens (onboarding, settings, model manager) and the floating bubble. Always enforce together with `ARCHITECTURE_RULES.md` (which defines the structural Scaffold/navigation patterns and the overlay service rules).
 
 ---
