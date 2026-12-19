@@ -1,4 +1,4 @@
-# Chomp Review — automated PR review via the chomp-reviewer reusable workflow (v2.8.1).
+# Chomp Review — automated PR review via the chomp-reviewer reusable workflow (v2.8.2).
 # Supply-chain note: the pin below is the `uses:` ref, set to the release's full
 # commit SHA (the trailing comment names the release), never a branch or a
 # mutable tag; the pinned SHA is the release tag's own commit, so it stays
@@ -106,7 +106,7 @@ jobs:
       group: chomp-review-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: ${{ github.event_name == 'issue_comment' }}
       queue: max
-    uses: shippopotamuslabs/chomp-reviewer/.github/workflows/chomp-review.yml@8198adc137674b6c5dc41ff160a2e171e8ffdfdd # v2.8.1
+    uses: shippopotamuslabs/chomp-reviewer/.github/workflows/chomp-review.yml@8d767df4a1fc8bd733d0769064bb62ec03642caa # v2.8.2
     with:
       chomp_agent: "on"
       force_review: ${{ github.event_name == 'issue_comment' && 'true' || '' }}
