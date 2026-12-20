@@ -1,4 +1,4 @@
-# Chomp Review — automated PR review via the chomp-reviewer reusable workflow (v2.8.2).
+# Chomp Review — automated PR review via the chomp-reviewer reusable workflow (v2.8.3).
 # Supply-chain note: the pin below is the `uses:` ref, set to the release's full
 # commit SHA (the trailing comment names the release), never a branch or a
 # mutable tag; the pinned SHA is the release tag's own commit, so it stays
@@ -96,6 +96,15 @@ jobs:
   # way, is the backstop for callers that omit one. The reusable
   # workflow also re-checks the head's provenance on a forced
   # review, so no caller shape can aim one at a fork.
+  # The caller block carries NO queue property (CHOMP-110):
+  # GitHub rejects the combination of queue: max with
+  # cancel-in-progress: true as a workflow validation error, and
+  # the expression below evaluates to true exactly on the
+  # issue_comment path, which is why approved @chomp mentions
+  # failed at job scheduling and never started a fresh review.
+  # Only the latest pending caller run per PR is retained; FIFO
+  # queuing lives in the reusable workflow's own job group
+  # (cancel-in-progress: false + queue: max, a valid combination).
   chomp-review:
     needs: chomp-guard
     if: >-
@@ -105,8 +114,7 @@ jobs:
     concurrency:
       group: chomp-review-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: ${{ github.event_name == 'issue_comment' }}
-      queue: max
-    uses: shippopotamuslabs/chomp-reviewer/.github/workflows/chomp-review.yml@8d767df4a1fc8bd733d0769064bb62ec03642caa # v2.8.2
+    uses: shippopotamuslabs/chomp-reviewer/.github/workflows/chomp-review.yml@1e09e9d7c00748e6137241bfb40745fb15ade717 # v2.8.3
     with:
       chomp_agent: "on"
       force_review: ${{ github.event_name == 'issue_comment' && 'true' || '' }}
