@@ -8,7 +8,7 @@
 # `secrets: inherit`. The @chomp fresh-review path (CHOMP-106) runs through
 # the secret-free chomp-guard job below, which vets the mention (trusted
 # human, anchored command, same-repo PR head - never a fork) before the
-# single chomp-review job may run it.
+# review jobs may run it.
 name: Chomp Review
 on:
   pull_request:
