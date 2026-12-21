@@ -84,7 +84,7 @@ One release-prep PR carries all three changes:
 Rules for the prep PR:
 
 - Title it like any other PR (`chore(release): prepare v<versionName>`,
-  with the release's Linear ticket in parentheses when it has one).
+  with the release's Plane ticket in parentheses when it has one).
 - It changes no app code, no styles, no behavior. Version string and
   notes files only.
 - The PR description lists the source PRs the notes were drafted from
@@ -117,7 +117,7 @@ Where the facts come from:
 - The source set is the PRs merged between the last release tag
   (`v<versionName>` on the first deployed SHA for that version, §4) and
   `HEAD`. Read their
-  titles and their linked Linear IDs. For the first release there is no
+  titles and their linked Plane IDs. For the first release there is no
   tag; the source set is the work the launch release actually contains,
   and the notes describe the app as it stands.
 - Facts come from those PRs only. A change that is not in a merged PR in

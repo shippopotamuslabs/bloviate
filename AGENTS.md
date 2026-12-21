@@ -123,20 +123,20 @@ Bloviate was distributed by sideload while the Play decision was deferred. That 
 - Play work follows `contracts/RELEASE.md`: derived `versionCode`, the release-prep PR gate, and a `workflow_dispatch`-only internal-track deploy that never writes to `main`. Read that contract before touching versioning, release notes, or the deploy workflow.
 - Do **not** add Play Console, Play App Signing, bundle-for-Play, or store-release automation beyond that contract unasked.
 - Play publication still carries heavy policy scrutiny of the AccessibilityService + overlay combination; that is the launch project's problem (BLO-151), not a drive-by change.
-- Linear `Deployed` / `Released` states (§3.7) therefore mean manual milestones on the **parent issue only**.
+- Plane `Deployed` / `Released` states (§3.7) therefore mean manual milestones on the **parent issue only**.
 
-### 3.7 Linear Issue Tracking — Chunk-Based Trunk Workflow
+### 3.7 Plane Issue Tracking — Chunk-Based Trunk Workflow
 
-Single source of truth for work items is Linear. Bloviate has its own **Bloviate** team (key `BLO`, workspace Browntown Development: https://linear.app/browntown-development/team/BLO/all) with **project P-BLO-8 "Bloviate"**, created 2026-10-23 after Sean moved Linear to a paid plan. New issue IDs are therefore `BLO-*`. Do not use GitHub issues.
+Single source of truth for work items is Plane. Bloviate has its own **Bloviate** project (key `BLO`) in the Plane workspace `shippopotamus-labs`. Issue IDs are `BLO-*`. Do not use GitHub issues.
 
-- **Legacy tickets:** work filed before the move lives in the **Enclave** team (key `ENC`) as **project P-ENC-7 "Bloviate"** — the free plan's two-team limit forced that arrangement. The `ENC-*` IDs referenced throughout this repo (ENC-46…ENC-50 phase parents, ENC-57, ENC-159, ENC-169, ENC-197, …) are those legacy tickets and stay valid for them. File all new work in `BLO`.
+- **Legacy tickets:** work filed before the Bloviate project existed lives in the **Enclave** project (key `ENC`) in Plane. The `ENC-*` IDs referenced throughout this repo (ENC-46…ENC-50 phase parents, ENC-57, ENC-159, ENC-169, ENC-197, …) are those legacy tickets and stay valid for them. File all new work in `BLO`.
 - **Chunk-based development:** one parent issue per phase/feature (ENC-46…ENC-50 are the original phase parents, in the legacy ENC project); each chunk of work is a **sub-issue**; **one PR per sub-issue** — never batch multiple chunks into one PR.
-- **Ticket first:** ensure you have a Linear ticket to work from via the Linear MCP (`save_issue`, `get_issue`, `list_issues`; see §7). If you do not know the ticket, ask the user. If told it does not exist, create one under the right parent with a `type::` label (`type::feature`, `type::bug`, `type::chore`, `type::polish`). Once you have the ticket, put it **In Progress** (`save_issue` with `state: "In Progress"`), then start working.
-- **Branch naming:** copy the git branch name from the Linear sub-issue (it contains the issue ID, e.g. `browntowndevelopment/blo-57-bloviate-<slug>`) — this auto-links the branch.
-- **Every PR description MUST contain a closing magic word + the sub-issue ID**, e.g. `Fixes BLO-57`. Linear's PR automations move the issue to **In Review** when the PR opens and to **Merged** when the PR merges. A merge is NOT a deploy. `In Progress` is manual: the agent sets it when work starts. (Exception: a brand-new repo's bootstrap commit goes straight to `main` — there is nothing to open a PR against — and the agent sets the ticket to `Merged` manually after push.)
-- To link a PR without triggering the automatic status moves, use `Refs BLO-57` or `Contributes to BLO-57` instead of a closing magic word.
+- **Ticket first:** ensure you have a Plane ticket to work from via the Plane MCP server or the Plane API (see §7). If you do not know the ticket, ask the user. If told it does not exist, create one under the right parent with a `type::` label (`type::feature`, `type::bug`, `type::chore`, `type::polish`). Once you have the ticket, put it **In Progress** (set its state to `In Progress` in Plane), then start working.
+- **Branch naming:** copy the git branch name from the Plane sub-issue (it contains the issue ID, e.g. `blo-57-bloviate-<slug>`) — this auto-links the branch.
+- **Every PR description MUST contain a closing magic word + the bracketed sub-issue ID**, e.g. `Fixes [BLO-57]`. Plane's GitHub state automation acts on the bracketed reference: it moves the issue to **In Review** when the PR opens and to **Merged** when the PR merges. A merge is NOT a deploy. `In Progress` is manual: the agent sets it when work starts. (Exception: a brand-new repo's bootstrap commit goes straight to `main` — there is nothing to open a PR against — and the agent sets the ticket to `Merged` manually after push.)
+- To link a PR without triggering the automatic status moves, use a plain unbracketed mention, e.g. `Refs BLO-57` or `Contributes to BLO-57`, instead of the bracketed closing form.
 - Commit messages and PR comments do **not** link issues — only branch name, PR title, and PR description.
-- **Merge vs deploy vs release:** `Merged` = merged to main (trunk). `Deployed` / `Partially Deployed` / `Released` live on the **parent issue only** and are manual (developer sideloads, then updates Linear or asks the agent to). Sub-issues stop at `Merged`.
+- **Merge vs deploy vs release:** `Merged` = merged to main (trunk). `Deployed` / `Partially Deployed` / `Released` live on the **parent issue only** and are manual (developer sideloads, then updates Plane or asks the agent to). Sub-issues stop at `Merged`.
 - Never close the parent manually while sub-issues are open.
 
 ---
@@ -185,7 +185,7 @@ Before any Android/Kotlin task, check MCP tools **and** whether Android Studio b
 | `androjack` | All Android/Kotlin validation, API research, dependency checks — **mandatory for all code generation** (§3.2) |
 | `mobile-mcp` | Install APKs, interact with a running emulator/device, take screenshots |
 | `google-developer-knowledge` | Official Android/Google API documentation lookup |
-| `linear` (Linear MCP) | **All work-item tracking for Bloviate (team `BLO`; legacy tickets under team `ENC`, project P-ENC-7)** — `list_issues`/`get_issue` to find tickets, `save_issue` to create/update (including `In Progress`), `save_comment` for PR notes. Use before starting work, not GitHub issues |
+| `plane` (Plane MCP) | **All work-item tracking for Bloviate (project `BLO`; legacy tickets under project `ENC`)** — find tickets, create/update them (including `In Progress`), and comment via the Plane MCP server or the Plane API. Use before starting work, not GitHub issues |
 
 ### Android CLI and Studio bridge (shell)
 
@@ -259,13 +259,13 @@ Format:
     type(scope): imperative subject (KEY-123)
 
 - type - feat, fix, polish, chore, docs, refactor, test, ci, build,
-  perf, style. Types mirror the Linear type labels (feature -> feat,
+  perf, style. Types mirror the Plane type labels (feature -> feat,
   bug -> fix).
 - scope - the area the change touches, lowercase: a module, layer, or
   surface.
 - subject - imperative mood, lowercase, no trailing period:
   "add linear progression", not "adds" or "added".
-- (KEY-123) - the Linear ticket key in parentheses at the end, when
+- (KEY-123) - the Plane ticket key in parentheses at the end, when
   the work has a ticket. Branch names stay the primary ticket link
   (name the branch after the key); the title key is the backup the
   cascade reads second.

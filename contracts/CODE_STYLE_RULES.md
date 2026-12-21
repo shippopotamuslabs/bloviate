@@ -106,7 +106,7 @@ Bloviate's version below adds the local Detekt line-length allowance.
 - Test names: `fun methodName_condition_expectedResult()` or backtick descriptive names.
 - Fakes for previews live alongside models. Fakes for tests live in the test source set (shared fakes move to a shared testing module in the same PR that creates it).
 - Architecture/style beyond Detekt's built-in rules is agent-enforced (see `ARCHITECTURE_RULES.md` §3.4): ViewModels use-case-only, no domain types in composables/UiState. `./gradlew detekt` must pass at `maxIssues: 0`.
-- All work is ticketed in Linear (team `BLO`, project Bloviate) per `AGENTS.md` §3.7 — one PR per sub-issue, `Fixes BLO-xx` in the PR description.
+- All work is ticketed in Plane (project `BLO`) per `AGENTS.md` §3.7 — one PR per sub-issue, `Fixes [BLO-xx]` in the PR description.
 
 ### 8.1 Test Coverage Discipline (Agent Mandate)
 
