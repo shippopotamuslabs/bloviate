@@ -322,7 +322,8 @@ test("classifier: description embedded only inside the delimited block", async (
   assert.equal(first.model, PRIMARY_MODEL);
   assert.equal(first.temperature, 0);
   assert.equal(first.maxTokens, 100);
-  assert.equal(first.reasoningEffort, "none");
+  assert.equal(first.reasoningEffort, "low");
+  assert.equal(first.transport, "cerebras");
   assert.deepEqual(first.responseFormat, {
     type: "json_schema",
     name: "style_description_verdict",
@@ -428,7 +429,7 @@ test("parameter-error ladder: strict, json_object retry per model, then fallback
   ]);
   for (const r of h.requests) {
     assert.equal(r.requireParameters, true);
-    assert.equal(r.reasoningEffort, "none");
+    assert.equal(r.reasoningEffort, r.model === PRIMARY_MODEL ? "low" : "none");
     assert.equal(r.degraded, false);
   }
   // Fallback uses the vertex-only chain like runStyleChain.
@@ -487,7 +488,7 @@ test("generation success: strict schema, safety clauses, canonical pairing, no d
   assert.equal(gen.model, PRIMARY_MODEL);
   assert.equal(gen.temperature, 0.7);
   assert.equal(gen.maxTokens, 3500);
-  assert.equal(gen.reasoningEffort, "none");
+  assert.equal(gen.reasoningEffort, "low");
   assert.equal(gen.requireParameters, true);
   assert.equal(gen.responseFormat?.type, "json_schema");
   // Generation system prompt embeds both exemplars and never the user text bare.

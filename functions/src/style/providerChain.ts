@@ -1,15 +1,17 @@
 import { createOpenRouterClient, buildOpenRouterChatCompletionExtras } from "../openrouterSession";
+import { buildCerebrasCompletionFn } from "./cerebrasClient";
 import { cleanLlmResponse } from "./llmResponseCleaner";
 import { classifyStyleOutput } from "./styleOutputGuard";
 
-export const PRIMARY_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+// BLO-248: the primary link is GPT-OSS-120B served by Cerebras DIRECT
+// (api.cerebras.ai), bypassing OpenRouter — the Dec 10 bench measured a
+// ~0.9-1.1s time-to-first-token floor through OpenRouter for every
+// provider, and direct Cerebras removes it. The model id below is the
+// Cerebras model id (no provider prefix). The Gemini link stays on
+// OpenRouter as the fallback.
+export const PRIMARY_MODEL = "gpt-oss-120b";
 export const FALLBACK_MODEL = "google/gemini-3.1-flash-lite";
-// BLO-230: DeepSeek polishing is pinned to Baseten only — it serves this
-// model at over 600 tps, and the primary link sends allow_fallbacks: false
-// (see LINKS) so a Baseten failure advances the chain instead of silently
-// rerouting the DeepSeek call to a slower provider.
-export const PRIMARY_PROVIDER_ORDER: readonly string[] = ["baseten"];
-export const PRIMARY_PROVIDER_ONLY: readonly string[] = PRIMARY_PROVIDER_ORDER;
+export const CEREBRAS_REASONING_EFFORT = "low";
 export const FALLBACK_PROVIDER_ONLY: readonly string[] = [
   "google-vertex/global",
   "google-vertex/us",
@@ -20,7 +22,7 @@ export const TEMPERATURE = 0.3;
 export const REASONING_EFFORT = "none";
 
 export const MODEL_PRICES_USD_PER_1M: Record<string, { input: number; output: number }> = {
-  [PRIMARY_MODEL]: { input: 0.15, output: 0.60 },
+  [PRIMARY_MODEL]: { input: 0.35, output: 0.75 },
   [FALLBACK_MODEL]: { input: 0.25, output: 1.50 },
 };
 
@@ -35,8 +37,11 @@ export type StructuredResponseFormat =
   | { type: "json_schema"; name: string; schema: Record<string, unknown>; strict: boolean }
   | { type: "json_object" };
 
+export type CompletionTransport = "cerebras" | "openrouter";
+
 export type CompletionRequest = {
   model: string;
+  transport: CompletionTransport;
   messages: ChatMessage[];
   providerOrder?: string[];
   providerOnly?: string[];
@@ -113,6 +118,8 @@ export function maxTokensForTranscript(transcript: string): number {
 
 type Link = {
   model: string;
+  transport: CompletionTransport;
+  reasoningEffort: string;
   providerOrder?: string[];
   providerOnly?: string[];
   providerSort?: string;
@@ -122,16 +129,33 @@ type Link = {
 const LINKS: Link[] = [
   {
     model: PRIMARY_MODEL,
-    providerOrder: [...PRIMARY_PROVIDER_ORDER],
-    providerOnly: [...PRIMARY_PROVIDER_ORDER],
-    allowFallbacks: false,
+    transport: "cerebras",
+    // GPT-OSS rejects reasoning effort "none"; "low" spends only ~5-8
+    // reasoning tokens (Dec 10 bench).
+    reasoningEffort: CEREBRAS_REASONING_EFFORT,
   },
   {
     model: FALLBACK_MODEL,
+    transport: "openrouter",
+    reasoningEffort: REASONING_EFFORT,
     providerOnly: [...FALLBACK_PROVIDER_ONLY],
     providerSort: FALLBACK_PROVIDER_SORT,
   },
 ];
+
+/**
+ * Outcome label for a failed attempt: an explicit chainOutcome on the
+ * error wins (e.g. "no-cerebras-key"), then an HTTP status, then the
+ * generic transport label.
+ */
+export function errorOutcome(err: unknown): string {
+  if (err && typeof err === "object" && "chainOutcome" in err) {
+    const o = (err as { chainOutcome?: unknown }).chainOutcome;
+    if (typeof o === "string" && o.length > 0) return o;
+  }
+  const status = errorStatus(err);
+  return status !== undefined ? `http-${status}` : "transport-error";
+}
 
 function errorStatus(err: unknown): number | undefined {
   if (err && typeof err === "object" && "status" in err) {
@@ -165,6 +189,7 @@ export async function runStyleChain(deps: {
       // degraded shape, which drops stream_options and keeps reasoning).
       const request: CompletionRequest = {
         model: link.model,
+        transport: link.transport,
         messages: [
           { role: "system", content: deps.system },
           { role: "user", content: deps.user },
@@ -173,7 +198,7 @@ export async function runStyleChain(deps: {
         providerOnly: link.providerOnly ? [...link.providerOnly] : undefined,
         providerSort: degraded ? undefined : link.providerSort,
         allowFallbacks: link.allowFallbacks,
-        reasoningEffort: REASONING_EFFORT,
+        reasoningEffort: link.reasoningEffort,
         degraded,
         maxTokens,
         temperature: TEMPERATURE,
@@ -183,7 +208,7 @@ export async function runStyleChain(deps: {
         result = await deps.complete(request);
       } catch (err) {
         const status = errorStatus(err);
-        const outcome = status !== undefined ? `http-${status}` : "transport-error";
+        const outcome = errorOutcome(err);
         const latencyMs = now() - started;
         attempts.push({
           model: link.model,
@@ -287,12 +312,13 @@ export async function runGenerationCompletion(deps: {
     const started = now();
     const request: CompletionRequest = {
       model,
+      transport: link?.transport ?? "openrouter",
       messages: deps.messages.map((m) => ({ role: m.role, content: m.content })),
       providerOrder: link?.providerOrder ? [...link.providerOrder] : undefined,
       providerOnly: link?.providerOnly ? [...link.providerOnly] : undefined,
       providerSort: link?.providerSort,
       allowFallbacks: link?.allowFallbacks,
-      reasoningEffort: REASONING_EFFORT,
+      reasoningEffort: link?.reasoningEffort ?? REASONING_EFFORT,
       degraded: false,
       maxTokens: deps.maxTokens,
       temperature: deps.temperature,
@@ -305,8 +331,7 @@ export async function runGenerationCompletion(deps: {
     try {
       result = await deps.complete(request);
     } catch (err) {
-      const status = errorStatus(err);
-      const outcome = status !== undefined ? `http-${status}` : "transport-error";
+      const outcome = errorOutcome(err);
       attempts.push({
         model,
         degraded: false,
@@ -410,5 +435,38 @@ export function buildOpenRouterCompletionFn(apiKey: string, sessionId: string): 
           }
         : undefined,
     };
+  };
+}
+
+/**
+ * Combined completion fn for the whole chain (BLO-248): dispatches by
+ * the request's transport — Cerebras links go to Cerebras direct, every
+ * other link goes through OpenRouter. Keys are read lazily per request
+ * so an unset CEREBRAS_API_KEY only skips the Cerebras link (the
+ * Cerebras fn throws the "no-cerebras-key" outcome and the chain fails
+ * over); the OpenRouter key stays mandatory, as before, but is only
+ * demanded when an OpenRouter link is actually attempted.
+ */
+export function buildChainCompletionFn(deps: {
+  sessionId: string;
+  getOpenRouterApiKey: () => string | undefined;
+  getCerebrasApiKey: () => string | undefined;
+  cerebrasFetchFn?: Parameters<typeof buildCerebrasCompletionFn>[1];
+  onMissingOpenRouterKey?: () => never;
+}): CompletionFn {
+  let openRouterFn: CompletionFn | undefined;
+  return async (req: CompletionRequest): Promise<CompletionResult> => {
+    if (req.transport === "cerebras") {
+      return buildCerebrasCompletionFn(deps.getCerebrasApiKey(), deps.cerebrasFetchFn)(req);
+    }
+    if (!openRouterFn) {
+      const apiKey = deps.getOpenRouterApiKey();
+      if (!apiKey) {
+        if (deps.onMissingOpenRouterKey) deps.onMissingOpenRouterKey();
+        throw new Error("OPENROUTER_API_KEY missing.");
+      }
+      openRouterFn = buildOpenRouterCompletionFn(apiKey, deps.sessionId);
+    }
+    return openRouterFn(req);
   };
 }

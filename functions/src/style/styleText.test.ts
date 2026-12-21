@@ -15,7 +15,6 @@ import {
 import {
   PRIMARY_MODEL,
   FALLBACK_MODEL,
-  PRIMARY_PROVIDER_ORDER,
   normalizedTokens,
   type CompletionFn,
   type CompletionRequest,
@@ -146,10 +145,11 @@ test("1 success on primary", async () => {
   assert.equal(res.styledText, STYLED);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].model, PRIMARY_MODEL);
-  assert.equal(requests[0].reasoningEffort, "none");
+  assert.equal(requests[0].reasoningEffort, "low");
+  assert.equal(requests[0].transport, "cerebras");
   assert.equal(requests[0].degraded, false);
-  assert.deepEqual(requests[0].providerOrder, [...PRIMARY_PROVIDER_ORDER]);
-  assert.deepEqual(requests[0].providerOnly, [...PRIMARY_PROVIDER_ORDER]);
+  assert.equal(requests[0].providerOrder, undefined);
+  assert.equal(requests[0].providerOnly, undefined);
   assert.ok(records.length >= 1);
 });
 
@@ -300,7 +300,7 @@ test("8 primary 400 -> degraded retry same model, reasoning kept", async () => {
   assert.equal(requests.length, 2);
   assert.equal(requests[1].model, PRIMARY_MODEL);
   assert.equal(requests[1].degraded, true);
-  assert.equal(requests[1].reasoningEffort, "none");
+  assert.equal(requests[1].reasoningEffort, "low");
 });
 
 test("9 both links fail -> unavailable", async () => {

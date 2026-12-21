@@ -38,7 +38,7 @@ import {
   type GenerationLimitStore,
 } from "./customGenerationLimits";
 import {
-  buildOpenRouterCompletionFn,
+  buildChainCompletionFn,
   FALLBACK_MODEL,
   PRIMARY_MODEL,
   runGenerationCompletion,
@@ -401,27 +401,23 @@ const generateLogger = createLogger({ service: "generateCustomStyle" });
 
 export const generateCustomStyle = onCall(
   {
-    secrets: ["OPENROUTER_API_KEY"],
+    secrets: ["OPENROUTER_API_KEY", "CEREBRAS_API_KEY"],
     timeoutSeconds: 120,
     memory: "512MiB",
     // Same posture as styleText: App Check enforced (BLO-172).
     enforceAppCheck: true,
   },
   async (request) => {
-    let cachedComplete: CompletionFn | undefined;
-    const complete: CompletionFn = async (req) => {
-      if (!cachedComplete) {
-        const apiKey = process.env.OPENROUTER_API_KEY;
-        if (!apiKey) {
-          throw new HttpsError("failed-precondition", "OPENROUTER_API_KEY missing.");
-        }
-        cachedComplete = buildOpenRouterCompletionFn(
-          apiKey,
-          generateCustomStyleSessionId(request.auth?.uid ?? ""),
-        );
-      }
-      return cachedComplete(req);
-    };
+    // BLO-248: same chain dispatch as styleText — Cerebras direct
+    // first (missing key skips the link), OpenRouter fallback after.
+    const complete: CompletionFn = buildChainCompletionFn({
+      sessionId: generateCustomStyleSessionId(request.auth?.uid ?? ""),
+      getOpenRouterApiKey: () => process.env.OPENROUTER_API_KEY,
+      getCerebrasApiKey: () => process.env.CEREBRAS_API_KEY,
+      onMissingOpenRouterKey: () => {
+        throw new HttpsError("failed-precondition", "OPENROUTER_API_KEY missing.");
+      },
+    });
     const handler = createGenerateCustomStyleHandler({
       assertEntitled: (uid) => assertUserEntitled(uid),
       complete,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   PRIMARY_MODEL,
   FALLBACK_MODEL,
-  PRIMARY_PROVIDER_ORDER,
+  buildChainCompletionFn,
   estimateCostUsd,
   maxTokensForTranscript,
   normalizedTokens,
@@ -20,7 +20,7 @@ function errWithStatus(status: number): Error {
   return e;
 }
 
-test("reasoning none on every attempt across full 4-attempt failure", async () => {
+test("per-link reasoning across full 4-attempt failure (cerebras low, fallback none)", async () => {
   const requests: CompletionRequest[] = [];
   const complete: CompletionFn = async (req) => {
     requests.push(req);
@@ -53,14 +53,20 @@ test("reasoning none on every attempt across full 4-attempt failure", async () =
     requests.map((r) => r.degraded),
     [false, true, false, true],
   );
-  for (const r of requests) assert.equal(r.reasoningEffort, "none");
+  for (const r of requests.slice(0, 2)) {
+    assert.equal(r.reasoningEffort, "low");
+    assert.equal(r.transport, "cerebras");
+  }
+  for (const r of requests.slice(2)) {
+    assert.equal(r.reasoningEffort, "none");
+    assert.equal(r.transport, "openrouter");
+  }
   // degraded fallback drops providerSort, full fallback carries it
   assert.equal(requests[2].providerSort, "latency");
   assert.equal(requests[3].providerSort, undefined);
 });
 
-test("BLO-230: primary DeepSeek link is pinned to Baseten with fallbacks off", async () => {
-  assert.deepEqual([...PRIMARY_PROVIDER_ORDER], ["baseten"]);
+test("BLO-248: primary link is Cerebras direct, fallback link unchanged", async () => {
   const requests: CompletionRequest[] = [];
   const complete: CompletionFn = async (req) => {
     requests.push(req);
@@ -77,22 +83,81 @@ test("BLO-230: primary DeepSeek link is pinned to Baseten with fallbacks off", a
     }),
   );
   assert.equal(requests.length, 4);
-  // Both primary attempts (full + degraded) carry the hard pin.
+  // Both primary attempts (full + degraded) go to Cerebras direct with
+  // no OpenRouter routing fields at all.
   for (const r of requests.slice(0, 2)) {
-    assert.deepEqual(r.providerOrder, ["baseten"]);
-    assert.deepEqual(r.providerOnly, ["baseten"]);
-    assert.equal(r.allowFallbacks, false);
+    assert.equal(r.transport, "cerebras");
+    assert.equal(r.providerOrder, undefined);
+    assert.equal(r.providerOnly, undefined);
+    assert.equal(r.allowFallbacks, undefined);
   }
-  // The Gemini fallback link is unchanged: no pin, fallbacks untouched.
+  // The Gemini fallback link is unchanged: OpenRouter, vertex-only.
   for (const r of requests.slice(2)) {
+    assert.equal(r.transport, "openrouter");
     assert.deepEqual(r.providerOnly, ["google-vertex/global", "google-vertex/us", "google-vertex/eu"]);
     assert.equal(r.allowFallbacks, undefined);
   }
 });
 
-test("cost estimate primary 1000/1000 approx 0.00075", () => {
+test("BLO-248: missing Cerebras key records no-cerebras-key and fails over", async () => {
+  const { CerebrasKeyMissingError } = await import("./cerebrasClient");
+  const complete: CompletionFn = async (req) => {
+    if (req.transport === "cerebras") throw new CerebrasKeyMissingError();
+    return { content: "Yeah so dinner tomorrow.", provider: "google-vertex", usage: { promptTokens: 10, completionTokens: 5 } };
+  };
+  let t = 0;
+  const result = await runStyleChain({
+    complete,
+    system: "sys",
+    user: "usr",
+    sourceText: "yeah so dinner tomorrow",
+    now: () => (t += 5),
+  });
+  assert.equal(result.model, FALLBACK_MODEL);
+  assert.equal(result.attempts.length, 2);
+  assert.equal(result.attempts[0].model, PRIMARY_MODEL);
+  assert.equal(result.attempts[0].outcome, "no-cerebras-key");
+  assert.equal(result.attempts[0].estimatedCostUsd, 0);
+  assert.equal(result.attempts[1].outcome, "styled");
+});
+
+test("BLO-248: chain dispatch serves Cerebras without an OpenRouter key", async () => {
+  const seen: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const complete = buildChainCompletionFn({
+    sessionId: "test-session",
+    getOpenRouterApiKey: () => undefined,
+    getCerebrasApiKey: () => "cerebras-test-key",
+    cerebrasFetchFn: async (url, init) => {
+      seen.push({ url, body: JSON.parse(init.body) as Record<string, unknown> });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: "clean text" } }],
+          usage: { prompt_tokens: 11, completion_tokens: 7, completion_tokens_details: { reasoning_tokens: 3 } },
+        }),
+      };
+    },
+  });
+  let t = 0;
+  const result = await runStyleChain({
+    complete,
+    system: "sys",
+    user: "usr",
+    sourceText: "clean text",
+    now: () => (t += 5),
+  });
+  assert.equal(result.text, "clean text");
+  assert.equal(result.model, PRIMARY_MODEL);
+  assert.equal(result.provider, "cerebras");
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, "https://api.cerebras.ai/v1/chat/completions");
+  assert.equal(result.attempts[0].reasoningTokens, 3);
+});
+
+test("cost estimate primary 1000/1000 approx 0.0011 (cerebras 0.35/0.75)", () => {
   const cost = estimateCostUsd(PRIMARY_MODEL, { promptTokens: 1000, completionTokens: 1000 });
-  assert.ok(Math.abs(cost - 0.00075) < 1e-9, `cost ${cost}`);
+  assert.ok(Math.abs(cost - 0.0011) < 1e-9, `cost ${cost}`);
   assert.equal(estimateCostUsd(PRIMARY_MODEL, undefined), 0);
   assert.equal(estimateCostUsd(PRIMARY_MODEL), 0);
 });
@@ -125,14 +190,15 @@ test("styling requests carry no structured-output keys (byte-identical pin)", as
 });
 
 test("normalizedTokens rebases to primary input price; reasoning counts as output", () => {
-  // Primary: input 0.15 (-> x1), output 0.60 (-> x4).
-  assert.equal(normalizedTokens(PRIMARY_MODEL, { promptTokens: 1000, completionTokens: 1000 }), 5000);
+  // Primary (Cerebras gpt-oss-120b): input 0.35, output 0.75, re-based
+  // to the unchanged $0.15 reference.
+  assert.equal(normalizedTokens(PRIMARY_MODEL, { promptTokens: 1000, completionTokens: 1000 }), 7333);
   assert.equal(
     normalizedTokens(PRIMARY_MODEL, { promptTokens: 100, completionTokens: 50, reasoningTokens: 0 }),
-    300,
+    483,
   );
   // Reasoning tokens bill at the output rate.
-  assert.equal(normalizedTokens(PRIMARY_MODEL, { promptTokens: 0, completionTokens: 0, reasoningTokens: 100 }), 400);
+  assert.equal(normalizedTokens(PRIMARY_MODEL, { promptTokens: 0, completionTokens: 0, reasoningTokens: 100 }), 500);
   // Fallback: input 0.25 (-> x5/3), output 1.50 (-> x10).
   assert.equal(
     normalizedTokens(FALLBACK_MODEL, { promptTokens: 300, completionTokens: 100 }),
@@ -186,9 +252,10 @@ test("runGenerationCompletion returns raw content with per-model routing", async
   assert.equal(requests[0].model, PRIMARY_MODEL);
   assert.equal(requests[0].temperature, 0.7);
   assert.equal(requests[0].maxTokens, 3500);
-  assert.equal(requests[0].reasoningEffort, "none");
+  assert.equal(requests[0].reasoningEffort, "low");
+  assert.equal(requests[0].transport, "cerebras");
   assert.equal(requests[0].degraded, false);
-  assert.deepEqual(requests[0].providerOrder, [...PRIMARY_PROVIDER_ORDER]);
+  assert.equal(requests[0].providerOrder, undefined);
   assert.deepEqual(requests[0].responseFormat, {
     type: "json_schema",
     name: "n",
