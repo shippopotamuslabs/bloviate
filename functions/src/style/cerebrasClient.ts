@@ -42,8 +42,12 @@ export type CerebrasFetchFn = (
     method: string;
     headers: Record<string, string>;
     body: string;
+    signal?: AbortSignal;
   },
 ) => Promise<CerebrasFetchResponse>;
+
+/** Per-attempt timeout, matching the OpenRouter link's 20s. */
+export const CEREBRAS_TIMEOUT_MS = 20_000;
 
 /**
  * CompletionFn talking to Cerebras DIRECT (OpenAI-compatible chat
@@ -87,6 +91,10 @@ export function buildCerebrasCompletionFn(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
+      // A stalled Cerebras response must reject as a transport error so
+      // the chain records the attempt and fails over instead of hanging
+      // until the function timeout.
+      signal: AbortSignal.timeout(CEREBRAS_TIMEOUT_MS),
     });
     if (!response.ok) {
       throw new CerebrasHttpError(response.status);

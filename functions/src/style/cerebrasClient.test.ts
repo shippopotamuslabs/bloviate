@@ -25,9 +25,9 @@ function baseRequest(overrides?: Partial<CompletionRequest>): CompletionRequest 
 }
 
 function capturingFetch(responseBody: unknown, ok = true, status = 200) {
-  const calls: Array<{ url: string; method: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+  const calls: Array<{ url: string; method: string; headers: Record<string, string>; body: Record<string, unknown>; signal?: AbortSignal }> = [];
   const fetchFn: CerebrasFetchFn = async (url, init) => {
-    calls.push({ url, method: init.method, headers: init.headers, body: JSON.parse(init.body) as Record<string, unknown> });
+    calls.push({ url, method: init.method, headers: init.headers, body: JSON.parse(init.body) as Record<string, unknown>, signal: init.signal });
     return { ok, status, json: async () => responseBody };
   };
   return { calls, fetchFn };
@@ -45,6 +45,7 @@ test("cerebras request payload shape: url, auth header, body fields", async () =
   assert.equal(calls[0].method, "POST");
   assert.equal(calls[0].headers.Authorization, "Bearer secret-test-key");
   assert.equal(calls[0].headers["Content-Type"], "application/json");
+  assert.ok(calls[0].signal instanceof AbortSignal, "per-attempt timeout signal supplied");
   assert.deepEqual(calls[0].body, {
     model: "gpt-oss-120b",
     messages: [
