@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   PRIMARY_MODEL,
   FALLBACK_MODEL,
+  PRIMARY_LINK,
+  FALLBACK_LINK,
   buildChainCompletionFn,
   estimateCostUsd,
   maxTokensForTranscript,
@@ -62,8 +64,13 @@ test("per-link reasoning across full 4-attempt failure (cerebras low, fallback n
     assert.equal(r.transport, "openrouter");
   }
   // degraded fallback drops providerSort, full fallback carries it
-  assert.equal(requests[2].providerSort, "latency");
-  assert.equal(requests[3].providerSort, undefined);
+  const fullFallback = requests[2];
+  const degradedFallback = requests[3];
+  if (fullFallback.transport !== "openrouter" || degradedFallback.transport !== "openrouter") {
+    assert.fail("fallback requests must be openrouter transport");
+  }
+  assert.equal(fullFallback.providerSort, "latency");
+  assert.equal(degradedFallback.providerSort, undefined);
 });
 
 test("BLO-248: primary link is Cerebras direct, fallback link unchanged", async () => {
@@ -84,16 +91,18 @@ test("BLO-248: primary link is Cerebras direct, fallback link unchanged", async 
   );
   assert.equal(requests.length, 4);
   // Both primary attempts (full + degraded) go to Cerebras direct with
-  // no OpenRouter routing fields at all.
+  // no OpenRouter routing fields at all — the Cerebras variant of the
+  // request union has no such fields to leave undefined.
   for (const r of requests.slice(0, 2)) {
     assert.equal(r.transport, "cerebras");
-    assert.equal(r.providerOrder, undefined);
-    assert.equal(r.providerOnly, undefined);
-    assert.equal(r.allowFallbacks, undefined);
+    assert.equal("providerOrder" in r, false);
+    assert.equal("providerOnly" in r, false);
+    assert.equal("allowFallbacks" in r, false);
   }
   // The Gemini fallback link is unchanged: OpenRouter, vertex-only.
   for (const r of requests.slice(2)) {
     assert.equal(r.transport, "openrouter");
+    if (r.transport !== "openrouter") assert.fail("fallback must be openrouter transport");
     assert.deepEqual(r.providerOnly, ["google-vertex/global", "google-vertex/us", "google-vertex/eu"]);
     assert.equal(r.allowFallbacks, undefined);
   }
@@ -255,14 +264,37 @@ test("runGenerationCompletion returns raw content with per-model routing", async
   assert.equal(requests[0].reasoningEffort, "low");
   assert.equal(requests[0].transport, "cerebras");
   assert.equal(requests[0].degraded, false);
-  assert.equal(requests[0].providerOrder, undefined);
+  // Routing fields exist only on the openrouter variant; the Cerebras
+  // request carries none of them (see the openrouter pin below).
+  assert.equal("providerOrder" in requests[0], false);
   assert.deepEqual(requests[0].responseFormat, {
     type: "json_schema",
     name: "n",
     schema: { type: "object" },
     strict: true,
   });
-  assert.equal(requests[0].requireParameters, true);
+  assert.equal("requireParameters" in requests[0], false);
+});
+
+test("runGenerationCompletion puts structured-output routing on the openrouter request", async () => {
+  const { requests, complete } = generationComplete([{ kind: "return", content: "{}" }]);
+  let t = 0;
+  await runGenerationCompletion({
+    complete,
+    messages: [{ role: "user", content: "hi" }],
+    links: [FALLBACK_LINK],
+    temperature: 0,
+    maxTokens: 100,
+    responseFormat: { type: "json_object" },
+    requireParameters: true,
+    now: () => (t += 5),
+  });
+  assert.equal(requests.length, 1);
+  const req = requests[0];
+  if (req.transport !== "openrouter") assert.fail("fallback request must be openrouter transport");
+  assert.equal(req.requireParameters, true);
+  assert.deepEqual(req.providerOnly, ["google-vertex/global", "google-vertex/us", "google-vertex/eu"]);
+  assert.equal(req.providerSort, "latency");
 });
 
 test("runGenerationCompletion advances on transport errors and blank content", async () => {
@@ -275,7 +307,7 @@ test("runGenerationCompletion advances on transport errors and blank content", a
   const result = await runGenerationCompletion({
     complete,
     messages: [{ role: "user", content: "hi" }],
-    models: [PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL],
+    links: [PRIMARY_LINK, PRIMARY_LINK, FALLBACK_LINK],
     temperature: 0,
     maxTokens: 100,
     now: () => (t += 5),

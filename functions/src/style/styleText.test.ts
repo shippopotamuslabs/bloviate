@@ -148,8 +148,10 @@ test("1 success on primary", async () => {
   assert.equal(requests[0].reasoningEffort, "low");
   assert.equal(requests[0].transport, "cerebras");
   assert.equal(requests[0].degraded, false);
-  assert.equal(requests[0].providerOrder, undefined);
-  assert.equal(requests[0].providerOnly, undefined);
+  // The Cerebras variant of the request union carries no OpenRouter
+  // routing fields at all.
+  assert.equal("providerOrder" in requests[0], false);
+  assert.equal("providerOnly" in requests[0], false);
   assert.ok(records.length >= 1);
 });
 
@@ -283,8 +285,10 @@ test("7 primary 500 -> Gemini fallback succeeds with vertex-only + latency", asy
   assert.equal(res.styledText, STYLED);
   assert.equal(requests.length, 2);
   assert.equal(requests[1].model, FALLBACK_MODEL);
-  assert.deepEqual(requests[1].providerOnly, ["google-vertex/global", "google-vertex/us", "google-vertex/eu"]);
-  assert.equal(requests[1].providerSort, "latency");
+  const fallbackReq = requests[1];
+  if (fallbackReq.transport !== "openrouter") assert.fail("fallback must be openrouter transport");
+  assert.deepEqual(fallbackReq.providerOnly, ["google-vertex/global", "google-vertex/us", "google-vertex/eu"]);
+  assert.equal(fallbackReq.providerSort, "latency");
   assert.equal(requests[1].reasoningEffort, "none");
   assert.equal(requests[0].degraded, false);
   assert.equal(requests[1].degraded, false);

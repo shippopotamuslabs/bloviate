@@ -13,7 +13,7 @@ import {
 } from "./styleLimits";
 import { buildStylePrompt } from "./stylePromptBuilder";
 import {
-  buildChainCompletionFn,
+  buildEnvChainCompletionFn,
   runStyleChain,
   StyleChainError,
   type AttemptRecord,
@@ -240,15 +240,12 @@ export const styleText = onCall(
     // Built lazily after the unauthenticated check inside the handler
     // path. BLO-248: dispatches per link — Cerebras direct first (a
     // missing CEREBRAS_API_KEY skips that link and fails over), then
-    // OpenRouter for the Gemini fallback.
-    const complete: CompletionFn = buildChainCompletionFn({
-      sessionId: styleTextSessionId(request.auth?.uid ?? ""),
-      getOpenRouterApiKey: () => process.env.OPENROUTER_API_KEY,
-      getCerebrasApiKey: () => process.env.CEREBRAS_API_KEY,
-      onMissingOpenRouterKey: () => {
-        throw new HttpsError("failed-precondition", "OPENROUTER_API_KEY missing.");
-      },
-    });
+    // OpenRouter for the Gemini fallback. Env getters and the
+    // missing-OpenRouter-key HttpsError mapping live in the shared
+    // buildEnvChainCompletionFn wiring.
+    const complete: CompletionFn = buildEnvChainCompletionFn(
+      styleTextSessionId(request.auth?.uid ?? ""),
+    );
     const handler = createStyleTextHandler({
       assertEntitled: (uid) => assertUserEntitled(uid),
       complete,

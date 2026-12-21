@@ -38,14 +38,15 @@ import {
   type GenerationLimitStore,
 } from "./customGenerationLimits";
 import {
-  buildChainCompletionFn,
-  FALLBACK_MODEL,
-  PRIMARY_MODEL,
+  buildEnvChainCompletionFn,
+  FALLBACK_LINK,
+  PRIMARY_LINK,
   runGenerationCompletion,
   StyleChainError,
   type AttemptRecord,
   type ChatMessage,
   type CompletionFn,
+  type Link,
   type StructuredResponseFormat,
 } from "./providerChain";
 import {
@@ -213,20 +214,20 @@ export function createGenerateCustomStyleHandler(deps: GenerateCustomStyleDeps) 
     }
 
     try {
-      // One model, one format: null when the model stays failed so the
+      // One link, one format: null when the link stays failed so the
       // caller advances the chain. Appends every attempt for accounting.
       const tryModel = async (
-        model: string,
+        link: Link,
         messages: ChatMessage[],
         format: StructuredResponseFormat,
         temperature: number,
         maxTokens: number,
-      ): Promise<{ content: string; model: string; provider?: string } | null> => {
+      ): Promise<{ content: string; model: string; link: Link; provider?: string } | null> => {
         try {
           const result = await runGenerationCompletion({
             complete: deps.complete,
             messages,
-            models: [model],
+            links: [link],
             responseFormat: format,
             requireParameters: true,
             temperature,
@@ -250,22 +251,22 @@ export function createGenerateCustomStyleHandler(deps: GenerateCustomStyleDeps) 
         schema: Record<string, unknown>,
         temperature: number,
         maxTokens: number,
-      ): Promise<{ content: string; model: string; provider?: string }> => {
+      ): Promise<{ content: string; model: string; link: Link; provider?: string }> => {
         const strict: StructuredResponseFormat = {
           type: "json_schema",
           name: schemaName,
           schema,
           strict: true,
         };
-        for (const model of [PRIMARY_MODEL, FALLBACK_MODEL]) {
+        for (const link of [PRIMARY_LINK, FALLBACK_LINK]) {
           const before = allAttempts.length;
-          const direct = await tryModel(model, messages, strict, temperature, maxTokens);
+          const direct = await tryModel(link, messages, strict, temperature, maxTokens);
           if (direct) return direct;
           const paramError = allAttempts
             .slice(before)
-            .some((a) => a.model === model && PARAMETER_ERROR_OUTCOMES.has(a.outcome));
+            .some((a) => a.model === link.model && PARAMETER_ERROR_OUTCOMES.has(a.outcome));
           if (paramError) {
-            const retry = await tryModel(model, messages, JSON_OBJECT_FORMAT, temperature, maxTokens);
+            const retry = await tryModel(link, messages, JSON_OBJECT_FORMAT, temperature, maxTokens);
             if (retry) return retry;
           }
         }
@@ -299,7 +300,7 @@ export function createGenerateCustomStyleHandler(deps: GenerateCustomStyleDeps) 
 
       // Generation.
       const generationPrompt = buildGenerationPrompt(description);
-      let generation: { content: string; model: string; provider?: string };
+      let generation: { content: string; model: string; link: Link; provider?: string };
       try {
         generation = await completeJsonLadder(
           [
@@ -338,7 +339,7 @@ export function createGenerateCustomStyleHandler(deps: GenerateCustomStyleDeps) 
               { role: "system", content: repairPrompt.system },
               { role: "user", content: repairPrompt.user },
             ],
-            models: [generation.model],
+            links: [generation.link],
             responseFormat: strict,
             requireParameters: true,
             temperature: REPAIR_TEMPERATURE,
@@ -409,15 +410,11 @@ export const generateCustomStyle = onCall(
   },
   async (request) => {
     // BLO-248: same chain dispatch as styleText — Cerebras direct
-    // first (missing key skips the link), OpenRouter fallback after.
-    const complete: CompletionFn = buildChainCompletionFn({
-      sessionId: generateCustomStyleSessionId(request.auth?.uid ?? ""),
-      getOpenRouterApiKey: () => process.env.OPENROUTER_API_KEY,
-      getCerebrasApiKey: () => process.env.CEREBRAS_API_KEY,
-      onMissingOpenRouterKey: () => {
-        throw new HttpsError("failed-precondition", "OPENROUTER_API_KEY missing.");
-      },
-    });
+    // first (missing key skips the link), OpenRouter fallback after,
+    // through the shared buildEnvChainCompletionFn env wiring.
+    const complete: CompletionFn = buildEnvChainCompletionFn(
+      generateCustomStyleSessionId(request.auth?.uid ?? ""),
+    );
     const handler = createGenerateCustomStyleHandler({
       assertEntitled: (uid) => assertUserEntitled(uid),
       complete,

@@ -38,7 +38,7 @@ test("cerebras request payload shape: url, auth header, body fields", async () =
     choices: [{ message: { content: "polished text" } }],
     usage: { prompt_tokens: 42, completion_tokens: 17, completion_tokens_details: { reasoning_tokens: 6 } },
   });
-  const complete = buildCerebrasCompletionFn("secret-test-key", fetchFn);
+  const complete = buildCerebrasCompletionFn(() => "secret-test-key", fetchFn);
   const result = await complete(baseRequest());
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "https://api.cerebras.ai/v1/chat/completions");
@@ -63,7 +63,7 @@ test("cerebras request payload shape: url, auth header, body fields", async () =
 
 test("cerebras response_format maps json_schema and json_object", async () => {
   const { calls, fetchFn } = capturingFetch({ choices: [{ message: { content: "{}" } }] });
-  const complete = buildCerebrasCompletionFn("k", fetchFn);
+  const complete = buildCerebrasCompletionFn(() => "k", fetchFn);
   await complete(
     baseRequest({
       responseFormat: { type: "json_schema", name: "draft", schema: { type: "object" }, strict: true },
@@ -79,7 +79,7 @@ test("cerebras response_format maps json_schema and json_object", async () => {
 
 test("cerebras missing key throws the no-cerebras-key chain outcome, no fetch", async () => {
   const { calls, fetchFn } = capturingFetch({});
-  const complete = buildCerebrasCompletionFn(undefined, fetchFn);
+  const complete = buildCerebrasCompletionFn(() => undefined, fetchFn);
   await assert.rejects(
     () => complete(baseRequest()),
     (err: unknown) => {
@@ -93,7 +93,7 @@ test("cerebras missing key throws the no-cerebras-key chain outcome, no fetch", 
 
 test("cerebras http error carries status for chain outcome", async () => {
   const { fetchFn } = capturingFetch({}, false, 429);
-  const complete = buildCerebrasCompletionFn("k", fetchFn);
+  const complete = buildCerebrasCompletionFn(() => "k", fetchFn);
   await assert.rejects(
     () => complete(baseRequest()),
     (err: unknown) => {

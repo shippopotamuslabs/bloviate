@@ -1,20 +1,24 @@
-import type {
-  CompletionFn,
-  CompletionRequest,
-  CompletionResult,
-} from "./providerChain";
+import {
+  NO_CEREBRAS_KEY_OUTCOME,
+  type ChainOutcomeError,
+  type CompletionFn,
+  type CompletionRequest,
+  type CompletionResult,
+} from "./completionContract";
+import { parseChatCompletionResponse, toOpenAIResponseFormat } from "./openAiCompat";
 
 export const CEREBRAS_CHAT_COMPLETIONS_URL = "https://api.cerebras.ai/v1/chat/completions";
 export const CEREBRAS_PROVIDER_NAME = "cerebras";
 
 /**
  * Thrown when a Cerebras request is attempted without a configured API
- * key. Carries the chain outcome label the provider chain records for
- * the attempt ("no-cerebras-key", cost 0) before advancing to the next
- * link — a missing key must fail over, never fail the whole chain.
+ * key. Implements the shared ChainOutcomeError contract: the chain
+ * records the "no-cerebras-key" outcome (cost 0) for the attempt
+ * before advancing to the next link — a missing key must fail over,
+ * never fail the whole chain.
  */
-export class CerebrasKeyMissingError extends Error {
-  readonly chainOutcome = "no-cerebras-key";
+export class CerebrasKeyMissingError extends Error implements ChainOutcomeError {
+  readonly chainOutcome = NO_CEREBRAS_KEY_OUTCOME;
   constructor() {
     super("CEREBRAS_API_KEY missing.");
     this.name = "CerebrasKeyMissingError";
@@ -51,16 +55,20 @@ export const CEREBRAS_TIMEOUT_MS = 20_000;
 
 /**
  * CompletionFn talking to Cerebras DIRECT (OpenAI-compatible chat
- * completions), bypassing OpenRouter. The request body mirrors the
- * OpenRouter link's fields (model, messages, temperature, max_tokens,
- * reasoning_effort, response_format) in the Cerebras shape; usage maps
- * back exactly like buildOpenRouterCompletionFn's mapping.
+ * completions), bypassing OpenRouter. The API key is read per
+ * invocation through the getter (symmetric with the OpenRouter
+ * builder), so an unset key only skips this link. The request body
+ * carries the shared OpenAI-compatible fields (model, messages,
+ * temperature, max_tokens, reasoning_effort, response_format); the
+ * response is mapped by the same shared parser the OpenRouter
+ * builder uses.
  */
 export function buildCerebrasCompletionFn(
-  apiKey: string | undefined,
+  getApiKey: () => string | undefined,
   fetchFn: CerebrasFetchFn = (url, init) => fetch(url, init),
 ): CompletionFn {
   return async (req: CompletionRequest): Promise<CompletionResult> => {
+    const apiKey = getApiKey();
     if (!apiKey) {
       throw new CerebrasKeyMissingError();
     }
@@ -72,17 +80,7 @@ export function buildCerebrasCompletionFn(
       reasoning_effort: req.reasoningEffort,
     };
     if (req.responseFormat !== undefined) {
-      body.response_format =
-        req.responseFormat.type === "json_schema"
-          ? {
-              type: "json_schema",
-              json_schema: {
-                name: req.responseFormat.name,
-                strict: req.responseFormat.strict,
-                schema: req.responseFormat.schema,
-              },
-            }
-          : { type: "json_object" };
+      body.response_format = toOpenAIResponseFormat(req.responseFormat);
     }
     const response = await fetchFn(CEREBRAS_CHAT_COMPLETIONS_URL, {
       method: "POST",
@@ -99,24 +97,7 @@ export function buildCerebrasCompletionFn(
     if (!response.ok) {
       throw new CerebrasHttpError(response.status);
     }
-    const parsed = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
-      usage?: {
-        prompt_tokens?: number;
-        completion_tokens?: number;
-        completion_tokens_details?: { reasoning_tokens?: number };
-      };
-    };
-    return {
-      content: parsed.choices?.[0]?.message?.content ?? "",
-      provider: CEREBRAS_PROVIDER_NAME,
-      usage: parsed.usage
-        ? {
-            promptTokens: parsed.usage.prompt_tokens,
-            completionTokens: parsed.usage.completion_tokens,
-            reasoningTokens: parsed.usage.completion_tokens_details?.reasoning_tokens,
-          }
-        : undefined,
-    };
+    const parsed = await response.json();
+    return parseChatCompletionResponse(parsed, CEREBRAS_PROVIDER_NAME);
   };
 }
