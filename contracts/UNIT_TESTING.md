@@ -168,5 +168,5 @@ Any agent creating new features **MUST** include a matching unit test file in th
 ### 5.1 Self-check (anti reward-hacking)
 Canon topic: Testing (the behavioral-evidence file).
 
-### 5.2 Detekt & Plane gates
-`./gradlew detekt` must pass at `maxIssues: 0`. The no-MockK / no-`verify` rules above are agent-enforced in this repo (Enclave machine-enforces its twins with a custom Detekt rule set Bloviate does not have yet). Work follows `AGENTS.md` §3.7: one PR per Plane sub-issue with `Fixes [BLO-xx]` in the PR description.
+### 5.2 Detekt & Linear gates
+`./gradlew detekt` must pass at `maxIssues: 0`. The no-MockK / no-`verify` rules above are agent-enforced in this repo (Enclave machine-enforces its twins with a custom Detekt rule set Bloviate does not have yet). Work follows `AGENTS.md` §3.7: one PR per Linear sub-issue with `Fixes BLO-xx` in the PR description.
