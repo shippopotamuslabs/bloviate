@@ -15,8 +15,8 @@
 #   - No step commits to a branch and no step pushes to main. The tag is
 #     the only ref this workflow writes.
 #
-# The first live dispatch rides the Play launch sequence (P-BLO-9 /
-# BLO-151); this workflow landing does not deploy anything by itself.
+# The first live dispatch rides the Play launch sequence (BLO-151);
+# this workflow landing does not deploy anything by itself.
 name: Deploy Internal
 
 "on":

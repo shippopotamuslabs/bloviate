@@ -11,7 +11,8 @@ Scope facts, checked 2026-10-25 (BLO-173):
   `app/build.gradle.kts`).
 - Track: internal only. This contract covers no other track. Promotion to
   a closed track, open testing, or production is a separate decision with
-  its own runbook (the Play launch sequence lives in P-BLO-9 / BLO-151).
+  its own runbook (the Play launch sequence lives in BLO-151, in the
+  Plane project BLO).
 - Nothing had been uploaded to Play when this contract landed, so no
   versionCodes were consumed before the derived scheme below.
 
@@ -189,7 +190,7 @@ Where the facts come from:
    intended `versionName` and whatsnew.
 2. Dispatch `deploy-internal.yml` from `main` by hand. (This contract
    lands the machinery only; the first live dispatch rides the Play
-   launch sequence, P-BLO-9 / BLO-151.)
+   launch sequence, BLO-151.)
 3. Read the run log: the printed `versionName` and derived `versionCode`
    from the build job, then the script's upload and verification lines.
 4. Confirm the tag `v<versionName>` exists. On a first deploy it points

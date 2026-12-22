@@ -118,7 +118,7 @@ Canon: `contracts/gospel/android/testing.md` and `contracts/gospel/engineering/t
 
 ### 3.6 Distribution Scope — Sideload First, Play per the Release Contract
 
-Bloviate was distributed by sideload while the Play decision was deferred. That decision is now taken up as a planned project (P-BLO-9, the Play launch sequence), and the release machinery for it landed in BLO-173.
+Bloviate was distributed by sideload while the Play decision was deferred. That decision is now taken up as a planned project (BLO-151, the Play launch sequence), and the release machinery for it landed in BLO-173.
 
 - Play work follows `contracts/RELEASE.md`: derived `versionCode`, the release-prep PR gate, and a `workflow_dispatch`-only internal-track deploy that never writes to `main`. Read that contract before touching versioning, release notes, or the deploy workflow.
 - Do **not** add Play Console, Play App Signing, bundle-for-Play, or store-release automation beyond that contract unasked.
@@ -251,8 +251,10 @@ Repo maintainers own this file. Review every 3–6 months:
 ## PR titles and commit messages
 
 PR titles follow Conventional Commits, because squash merging makes the
-PR title the commit subject on main - and Forge's ticket cascade reads
-titles when linking a PR to its ticket.
+PR title the commit subject on main. Titles only link a PR to its
+ticket; they never move ticket state. The state-moving trigger is the
+bracketed reference in the PR description (`Fixes [BLO-57]`, §3.7):
+Plane's GitHub state automation acts on that form alone.
 
 Format:
 
@@ -267,8 +269,9 @@ Format:
   "add linear progression", not "adds" or "added".
 - (KEY-123) - the Plane ticket key in parentheses at the end, when
   the work has a ticket. Branch names stay the primary ticket link
-  (name the branch after the key); the title key is the backup the
-  cascade reads second.
+  (name the branch after the key); the title key is a secondary link
+  only. Neither the branch name nor the title key triggers Plane
+  state moves; the bracketed description reference (§3.7) does.
 
 Examples:
 
