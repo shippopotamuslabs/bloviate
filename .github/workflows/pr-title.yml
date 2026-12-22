@@ -1,9 +1,11 @@
 name: PR Title
 
-# PR titles are the squash-merge commit subjects on main, and Forge's
-# ticket cascade reads them when linking a PR to its ticket - so titles
+# PR titles are the squash-merge commit subjects on main, so titles
 # follow the house format:  type(scope): imperative subject (KEY-123)
-# The full convention lives in AGENTS.md ("PR titles and commit messages").
+# The title key only links the PR to its ticket; Plane state moves are
+# triggered by the bracketed reference in the PR description (AGENTS.md
+# §3.7). The full convention lives in AGENTS.md ("PR titles and commit
+# messages").
 
 on:
   pull_request:
