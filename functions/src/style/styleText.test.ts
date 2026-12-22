@@ -15,7 +15,6 @@ import {
 import {
   PRIMARY_MODEL,
   FALLBACK_MODEL,
-  PRIMARY_PROVIDER_ORDER,
   normalizedTokens,
   type CompletionFn,
   type CompletionRequest,
@@ -146,10 +145,13 @@ test("1 success on primary", async () => {
   assert.equal(res.styledText, STYLED);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].model, PRIMARY_MODEL);
-  assert.equal(requests[0].reasoningEffort, "none");
+  assert.equal(requests[0].reasoningEffort, "low");
+  assert.equal(requests[0].transport, "cerebras");
   assert.equal(requests[0].degraded, false);
-  assert.deepEqual(requests[0].providerOrder, [...PRIMARY_PROVIDER_ORDER]);
-  assert.deepEqual(requests[0].providerOnly, [...PRIMARY_PROVIDER_ORDER]);
+  // The Cerebras variant of the request union carries no OpenRouter
+  // routing fields at all.
+  assert.equal("providerOrder" in requests[0], false);
+  assert.equal("providerOnly" in requests[0], false);
   assert.ok(records.length >= 1);
 });
 
@@ -283,8 +285,10 @@ test("7 primary 500 -> Gemini fallback succeeds with vertex-only + latency", asy
   assert.equal(res.styledText, STYLED);
   assert.equal(requests.length, 2);
   assert.equal(requests[1].model, FALLBACK_MODEL);
-  assert.deepEqual(requests[1].providerOnly, ["google-vertex/global", "google-vertex/us", "google-vertex/eu"]);
-  assert.equal(requests[1].providerSort, "latency");
+  const fallbackReq = requests[1];
+  if (fallbackReq.transport !== "openrouter") assert.fail("fallback must be openrouter transport");
+  assert.deepEqual(fallbackReq.providerOnly, ["google-vertex/global", "google-vertex/us", "google-vertex/eu"]);
+  assert.equal(fallbackReq.providerSort, "latency");
   assert.equal(requests[1].reasoningEffort, "none");
   assert.equal(requests[0].degraded, false);
   assert.equal(requests[1].degraded, false);
@@ -300,7 +304,7 @@ test("8 primary 400 -> degraded retry same model, reasoning kept", async () => {
   assert.equal(requests.length, 2);
   assert.equal(requests[1].model, PRIMARY_MODEL);
   assert.equal(requests[1].degraded, true);
-  assert.equal(requests[1].reasoningEffort, "none");
+  assert.equal(requests[1].reasoningEffort, "low");
 });
 
 test("9 both links fail -> unavailable", async () => {

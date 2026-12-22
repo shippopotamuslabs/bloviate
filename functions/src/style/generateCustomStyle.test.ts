@@ -322,14 +322,17 @@ test("classifier: description embedded only inside the delimited block", async (
   assert.equal(first.model, PRIMARY_MODEL);
   assert.equal(first.temperature, 0);
   assert.equal(first.maxTokens, 100);
-  assert.equal(first.reasoningEffort, "none");
+  assert.equal(first.reasoningEffort, "low");
+  assert.equal(first.transport, "cerebras");
   assert.deepEqual(first.responseFormat, {
     type: "json_schema",
     name: "style_description_verdict",
     schema: CLASSIFIER_JSON_SCHEMA,
     strict: true,
   });
-  assert.equal(first.requireParameters, true);
+  // requireParameters is OpenRouter routing: it lives only on the
+  // openrouter variant of the request union, never on a Cerebras one.
+  assert.equal("requireParameters" in first, false);
   // User message carries the delimited block; system message has no user text.
   assert.ok(userMsg(first).includes(descriptionBlock("noir detective narration")));
   assert.ok(!systemMsg(first).includes("noir detective narration"));
@@ -427,13 +430,24 @@ test("parameter-error ladder: strict, json_object retry per model, then fallback
     "json_object",
   ]);
   for (const r of h.requests) {
-    assert.equal(r.requireParameters, true);
-    assert.equal(r.reasoningEffort, "none");
+    // Every ladder attempt asks for parameterized structured output;
+    // the flag rides only on the openrouter variant of the union.
+    if (r.transport === "openrouter") {
+      assert.equal(r.requireParameters, true);
+    } else {
+      assert.equal("requireParameters" in r, false);
+    }
+    assert.equal(r.reasoningEffort, r.model === PRIMARY_MODEL ? "low" : "none");
     assert.equal(r.degraded, false);
   }
   // Fallback uses the vertex-only chain like runStyleChain.
-  assert.deepEqual(h.requests[2].providerOnly, h.requests[3].providerOnly);
-  assert.ok((h.requests[2].providerOnly?.length ?? 0) > 0);
+  const fb1 = h.requests[2];
+  const fb2 = h.requests[3];
+  if (fb1.transport !== "openrouter" || fb2.transport !== "openrouter") {
+    assert.fail("fallback requests must be openrouter transport");
+  }
+  assert.deepEqual(fb1.providerOnly, fb2.providerOnly);
+  assert.ok((fb1.providerOnly?.length ?? 0) > 0);
 });
 
 test("non-parameter errors advance without a json_object retry", async () => {
@@ -487,8 +501,8 @@ test("generation success: strict schema, safety clauses, canonical pairing, no d
   assert.equal(gen.model, PRIMARY_MODEL);
   assert.equal(gen.temperature, 0.7);
   assert.equal(gen.maxTokens, 3500);
-  assert.equal(gen.reasoningEffort, "none");
-  assert.equal(gen.requireParameters, true);
+  assert.equal(gen.reasoningEffort, "low");
+  assert.equal("requireParameters" in gen, false);
   assert.equal(gen.responseFormat?.type, "json_schema");
   // Generation system prompt embeds both exemplars and never the user text bare.
   assert.ok(systemMsg(gen).includes("professional"));
@@ -556,7 +570,7 @@ test("invalid draft triggers one repair on the same model with reason codes only
   assert.equal(repair.model, PRIMARY_MODEL);
   assert.equal(repair.temperature, 0.2);
   assert.equal(repair.responseFormat?.type, "json_schema");
-  assert.equal(repair.requireParameters, true);
+  assert.equal("requireParameters" in repair, false);
   // Repair carries ONLY validator reason codes + delimited description + failed draft.
   assert.ok(userMsg(repair).includes("sample-second-person"));
   assert.ok(userMsg(repair).includes(descriptionBlock("warm noir")));

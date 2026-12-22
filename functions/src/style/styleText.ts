@@ -13,7 +13,7 @@ import {
 } from "./styleLimits";
 import { buildStylePrompt } from "./stylePromptBuilder";
 import {
-  buildOpenRouterCompletionFn,
+  buildEnvChainCompletionFn,
   runStyleChain,
   StyleChainError,
   type AttemptRecord,
@@ -226,7 +226,7 @@ const logger = createLogger({ service: "styleText" });
 
 export const styleText = onCall(
   {
-    secrets: ["OPENROUTER_API_KEY"],
+    secrets: ["OPENROUTER_API_KEY", "CEREBRAS_API_KEY"],
     timeoutSeconds: 120,
     memory: "512MiB",
     // App Check enforced (BLO-172): the client mints tokens via Play
@@ -237,21 +237,15 @@ export const styleText = onCall(
     enforceAppCheck: true,
   },
   async (request) => {
-    let cachedComplete: CompletionFn | undefined;
-    const complete: CompletionFn = async (req) => {
-      if (!cachedComplete) {
-        const apiKey = process.env.OPENROUTER_API_KEY;
-        if (!apiKey) {
-          throw new HttpsError("failed-precondition", "OPENROUTER_API_KEY missing.");
-        }
-        // Built lazily after the unauthenticated check inside the handler path.
-        cachedComplete = buildOpenRouterCompletionFn(
-          apiKey,
-          styleTextSessionId(request.auth?.uid ?? ""),
-        );
-      }
-      return cachedComplete(req);
-    };
+    // Built lazily after the unauthenticated check inside the handler
+    // path. BLO-248: dispatches per link — Cerebras direct first (a
+    // missing CEREBRAS_API_KEY skips that link and fails over), then
+    // OpenRouter for the Gemini fallback. Env getters and the
+    // missing-OpenRouter-key HttpsError mapping live in the shared
+    // buildEnvChainCompletionFn wiring.
+    const complete: CompletionFn = buildEnvChainCompletionFn(
+      styleTextSessionId(request.auth?.uid ?? ""),
+    );
     const handler = createStyleTextHandler({
       assertEntitled: (uid) => assertUserEntitled(uid),
       complete,
